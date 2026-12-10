@@ -9,7 +9,8 @@
     "format": "prettier --write \"**/*.{js,mjs}\" --ignore-path ../../.gitignore",
     "format:check": "prettier --check \"**/*.{js,mjs}\" --ignore-path ../../.gitignore",
     "lint": "eslint . --max-warnings=0",
-    "type:check": "node scripts/check-types.mjs"
+    "type:check": "node scripts/check-types.mjs",
+    "arch:check": "node scripts/check-architecture.mjs"
   },
   "engines": {
     "node": ">=22.13.0"
