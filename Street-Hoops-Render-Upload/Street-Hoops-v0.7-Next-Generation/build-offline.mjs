@@ -1,6 +1,9 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import metadata from './package.json' with { type: 'json' };
+
+const { version } = metadata;
 
 const mode = process.argv[2] ?? 'offline';
 if (mode !== 'web' && mode !== 'offline') throw Error(`Unknown build target: ${mode}`);
@@ -14,6 +17,7 @@ const [html, css, result] = await Promise.all([
   readFile(new URL('style.css', source), 'utf8'),
   build({
     absWorkingDir: fileURLToPath(root),
+    tsconfig: fileURLToPath(new URL('tsconfig.json', root)),
     entryPoints: ['public/game.js'],
     bundle: true,
     write: false,
@@ -36,17 +40,22 @@ function inline(markup, marker, value) {
 
 if (result.outputFiles.length !== 1) throw Error('Expected one browser JavaScript entry');
 const script = result.outputFiles[0].text;
+const versioned = inline(
+  html,
+  '</head>',
+  `<meta name="street-hoops-version" content="${version}"></head>`,
+);
 await mkdir(output, { recursive: true });
 
 if (web) {
   await Promise.all([
-    writeFile(new URL('index.html', output), html),
+    writeFile(new URL('index.html', output), versioned),
     writeFile(new URL('style.css', output), css),
     writeFile(new URL('game.js', output), script),
   ]);
 } else {
   const withStyles = inline(
-    html,
+    versioned,
     '<link rel="stylesheet" href="style.css">',
     `<style>${css}</style>`,
   );

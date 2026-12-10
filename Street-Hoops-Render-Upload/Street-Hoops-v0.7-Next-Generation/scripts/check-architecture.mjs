@@ -32,7 +32,7 @@ const graph = new Map(
     .map((entry) =>
       path.relative(root, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/'),
     )
-    .concat(['server.mjs', 'accounts.mjs'])
+    .concat(['server.mjs', 'accounts.mjs', 'package.json'])
     .sort()
     .map((file) => [file, []]),
 );

@@ -16,11 +16,13 @@ import {
 } from './public/simulation.js';
 import { CHAPTERS, buildModifiers } from './public/progress.js';
 import { DRILLS, startDrill, tickDrill } from './public/career.js';
+import { loadReleaseInfo } from './server/release-info.mjs';
 const base = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public'),
   rooms = new Map(),
   peers = new Set();
-const webBase =
-  process.env.STREET_HOOPS_WEB_BUILD === '1' ? path.join(path.dirname(base), 'dist', 'web') : base;
+const builtWeb = process.env.STREET_HOOPS_WEB_BUILD === '1';
+const webBase = builtWeb ? path.join(path.dirname(base), 'dist', 'web') : base;
+const release = await loadReleaseInfo(builtWeb);
 const builtWebFiles = new Set(['index.html', 'style.css', 'game.js']);
 const PORT = Number(process.env.PORT) || 8080,
   HOST = process.env.HOST || '0.0.0.0';
@@ -167,7 +169,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/health') {
     res
       .writeHead(200, { 'Content-Type': 'application/json' })
-      .end(JSON.stringify({ ok: true, rooms: rooms.size }));
+      .end(JSON.stringify({ ok: true, rooms: rooms.size, release }));
     return;
   }
   if (url.pathname.startsWith('/api/')) {

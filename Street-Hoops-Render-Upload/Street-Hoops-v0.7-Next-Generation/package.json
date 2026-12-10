@@ -14,7 +14,9 @@
     "build:web": "node build-offline.mjs web",
     "build:offline": "node build-offline.mjs",
     "check": "npm run format:check && npm run lint && npm run type:check && npm run arch:check && npm test && npm run build:web && npm run build:offline",
-    "test:browser": "bash scripts/browser-smoke.sh"
+    "test:browser": "bash scripts/browser-smoke.sh",
+    "release:manifest": "npm run build:web && npm run build:offline && node scripts/release.mjs write",
+    "release:verify": "node scripts/release.mjs verify"
   },
   "engines": {
     "node": ">=22.13.0"

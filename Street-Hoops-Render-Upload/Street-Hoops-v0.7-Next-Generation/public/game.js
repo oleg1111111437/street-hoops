@@ -1687,6 +1687,8 @@ function report() {
     debug = gl?.getExtension('WEBGL_debug_renderer_info');
   return {
     ...diag,
+    appVersion:
+      document.querySelector('meta[name=street-hoops-version]')?.getAttribute('content') ?? null,
     renderer: renderer.software
       ? 'Canvas 2D'
       : debug
@@ -1716,7 +1718,7 @@ function updateDiagnostics() {
   d.hidden = !settings.diagnostics;
   if (!d.hidden) {
     let r = report();
-    d.textContent = `${r.fps} FPS · ${r.ms.toFixed(1)} ms\nRender ${r.renderMs.toFixed(1)} ms · ${r.resolution.join('×')}\n${r.renderer}\n${r.quality} · ${r.ping ?? '—'} ms ping · dropped ${r.dropped.toFixed(2)} s`;
+    d.textContent = `${r.fps} FPS · ${r.ms.toFixed(1)} ms\nStreet Hoops ${r.appVersion ?? 'source'}\nRender ${r.renderMs.toFixed(1)} ms · ${r.resolution.join('×')}\n${r.renderer}\n${r.quality} · ${r.ping ?? '—'} ms ping · dropped ${r.dropped.toFixed(2)} s`;
   }
 }
 async function copyReport() {

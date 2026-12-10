@@ -31,6 +31,10 @@ jobs:
         run: |
           mkdir -p dist
           npm run check 2>&1 | tee dist/check.log
+      - name: Verify the release manifest
+        env:
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: npm run release:manifest && npm run release:verify
       - name: Open both builds in Chrome
         run: npm run test:browser
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

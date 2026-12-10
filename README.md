@@ -19,3 +19,5 @@ is available in Git history at `8ac23b4`.
 Keep generated release artifacts in `dist/` and local account data in `data/`.
 Keep credentials in local environment configuration. A move of the application
 root requires a coordinated change to the Docker build and Render configuration.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for quality checks and release verification.
