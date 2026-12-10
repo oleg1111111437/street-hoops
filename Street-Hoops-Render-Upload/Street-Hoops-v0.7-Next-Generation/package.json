@@ -8,13 +8,16 @@
     "test": "node --test tests/*.test.mjs",
     "format": "prettier --write \"**/*.{js,mjs}\" --ignore-path ../../.gitignore",
     "format:check": "prettier --check \"**/*.{js,mjs}\" --ignore-path ../../.gitignore",
-    "lint": "eslint . --max-warnings=0"
+    "lint": "eslint . --max-warnings=0",
+    "type:check": "node scripts/check-types.mjs"
   },
   "engines": {
     "node": ">=22.13.0"
   },
   "devDependencies": {
+    "@types/node": "22.20.8",
     "eslint": "10.16.0",
-    "prettier": "3.10.2"
+    "prettier": "3.10.2",
+    "typescript": "6.0.3"
   }
 }
