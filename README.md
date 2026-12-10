@@ -13,8 +13,8 @@ HOST=127.0.0.1 DB_PATH=:memory: npm start
 Use Node.js 22.13 or later with `node:sqlite`. For the Docker build, use the same
 application directory as the build context and its `Dockerfile`.
 
-The enclosing `Street-Hoops-Render-Upload/` directory also contains an older v0.5
-snapshot. The maintained app README covers the current local launch and build.
+The maintained app README covers local launch and build. The v0.5 snapshot
+is available in Git history at `8ac23b4`.
 
 Keep generated release artifacts in `dist/` and local account data in `data/`.
 Keep credentials in local environment configuration. A move of the application
