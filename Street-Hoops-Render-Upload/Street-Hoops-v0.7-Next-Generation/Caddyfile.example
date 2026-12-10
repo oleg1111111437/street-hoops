@@ -1,0 +1,4 @@
+# Replace this example hostname with your own DNS hostname.
+hoops.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
