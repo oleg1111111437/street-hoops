@@ -12,3 +12,42 @@ test('four real WebSocket clients complete ranked 2v2 with a selected teammate, 
 });
 
 test('server validates story choice and physical training; earned attribute carries into ranked matchmaking', {timeout:40000},async t=>{let {url,child}=await server(),all=[];t.after(()=>{all.forEach(c=>c.close());child.kill();});let r=await register(url,'progress_a'),q=await register(url,'progress_b'),a=await client(url),b=await client(url);all.push(a,b);await auth(a,r.token);let headers={Authorization:'Bearer '+r.token,'Content-Type':'application/json'};let resp=await fetch(url+'/api/upgrade',{method:'POST',headers,body:JSON.stringify({key:'speed',points:10000})});assert.equal(resp.status,400);a.send({type:'solo',kind:'story',index:4});assert.match((await a.wait(m=>m.type==='error')).message,/unlocked chapter/);a.send({type:'solo',kind:'training',index:'three'});await a.wait(m=>m.type==='joined');let start=await a.wait(m=>m.type==='start');assert.equal(start.solo.kind,'training');assert.equal(start.state.practice,true);let latest=start.state,listener=e=>{let m=JSON.parse(e.data);if(m.type==='state')latest=m.state;};a.ws.addEventListener('message',listener);let timer=setInterval(()=>{let p=latest.players[0];a.send({type:'input',input:{shoot:latest.phase==='play'&&latest.ball.owner===0&&(!p.charging||p.charge<.66)},xp:999999,points:999999});},30);try{let result=await a.wait(m=>m.type==='solo-result',30000);assert.equal(result.passed,true,JSON.stringify(result));assert.equal(result.grade,'S');assert.equal(result.xp,160);assert.equal(result.profile.progress.points,4);let upgraded=await (await fetch(url+'/api/upgrade',{method:'POST',headers,body:JSON.stringify({key:'speed'})})).json();assert.equal(upgraded.progress.attributes.speed,61);assert.equal(upgraded.progress.points,3);clearInterval(timer);a.send({type:'leave'});a.send({type:'ranked'});await a.wait(m=>m.type==='joined');await auth(b,q.token);b.send({type:'ranked'});let match=await a.wait(m=>m.type==='start');assert.equal(match.ranked,true);assert.ok(match.state.players[0].career.speed>1);assert.ok(match.state.players[0].career.speed<=1.0975);}finally{clearInterval(timer);a.ws.removeEventListener('message',listener);}});
+
+test('existing Ranked snapshots deliver foot orientation and phase to both peers', { timeout: 14000 }, async t => {
+  const { url, child } = await server();
+  const clients = [];
+  t.after(() => {
+    clients.forEach(peer => peer.close());
+    child.kill();
+  });
+
+  for (const name of ['snapshot_fixture_a', 'snapshot_fixture_b']) {
+    const { token } = await register(url, name);
+    const peer = await client(url);
+    clients.push(peer);
+    await auth(peer, token);
+    peer.send({ type: 'ranked', teamSize: 1 });
+  }
+  const joins = await Promise.all(clients.map(peer => peer.wait(message => message.type === 'joined')));
+  const starts = await Promise.all(clients.map(peer => peer.wait(message => message.type === 'start')));
+  assert.ok(starts.every(message => message.ranked && message.teamSize === 1));
+  assert.deepEqual(starts[0].state, starts[1].state);
+
+  const local = joins[0].id;
+  function hasMotion(message) {
+    if (message.type !== 'state' || message.state.phase !== 'play') return false;
+    const player = message.state.players[local];
+    return Number.isFinite(player.gait) && Number.isFinite(player.dribblePhase) &&
+      player.foot.length === 2 &&
+      player.foot.every(foot => foot && Number.isFinite(foot.yaw) && Number.isFinite(foot.duration));
+  }
+
+  const settled = await clients[0].wait(hasMotion);
+  const startX = settled.state.players[local].x;
+  clients[0].send({ type: 'input', input: { x: 1, z: 0, sprint: true } });
+  const moved = peer => peer.wait(message =>
+    hasMotion(message) && message.state.tick > settled.state.tick &&
+    message.state.players[local].x > startX + 0.05);
+  const updates = await Promise.all(clients.map(moved));
+  assert.ok(updates.every(update => update.state.players[local].foot.length === 2));
+});

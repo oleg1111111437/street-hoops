@@ -8,6 +8,11 @@ export const ITEMS=[
 {id:'gold',name:'Golden Champion',slot:'skin',rarity:'Mythic',price:15000,style:{jersey:'#c8a05a',shorts:'#161923',trim:'#fff1ba',shoe:'#f0c66c'}},
 {id:'barca',name:'Barcelona Street',slot:'skin',rarity:'Rare',price:750,style:{jersey:'#8d3650',shorts:'#324562',trim:'#dfac65'}},
 {id:'retro',name:'Retro League',slot:'skin',rarity:'Rare',price:750,style:{jersey:'#eee3d1',shorts:'#324f63',trim:'#d06351'}},
+// Original, stylised public-figure caricatures: visual only, never simulation modifiers.
+{id:'putin',name:'Vladimir Putin',collection:'public-figures',slot:'skin',rarity:'Epic',price:1000,style:{face:'putin',skin:'#e3b39c',hair:'#a49a87',hairStyle:'fade',beard:false,jersey:'#294a67',shorts:'#26313e',trim:'#edf1ee',shoe:'#ded9d1'}},
+{id:'sanchez',name:'Pedro Sánchez',collection:'public-figures',slot:'skin',rarity:'Epic',price:1000,style:{face:'sanchez',skin:'#ce9b78',hair:'#332b28',hairStyle:'crop',beard:false,jersey:'#9a2c39',shorts:'#292b38',trim:'#f0d7ae',shoe:'#e4ded5'}},
+{id:'trump',name:'Donald Trump',collection:'public-figures',slot:'skin',rarity:'Epic',price:1000,style:{face:'trump',skin:'#e2ad84',hair:'#d8ba72',hairStyle:'high',beard:false,jersey:'#334978',shorts:'#293447',trim:'#f1e8de',shoe:'#f4e3bf'}},
+{id:'macron',name:'Emmanuel Macron',collection:'public-figures',slot:'skin',rarity:'Epic',price:1000,style:{face:'macron',skin:'#dfab92',hair:'#51453a',hairStyle:'crop',beard:false,jersey:'#405a8a',shorts:'#273447',trim:'#f0f0eb',shoe:'#e5e9f1'}},
 {id:'classic',name:'Classic Leather',slot:'ball',rarity:'Common',price:500,style:{ball:'#c57b43',seam:'#3e2926'}},
 {id:'blackgold',name:'Black & Gold',slot:'ball',rarity:'Rare',price:750,style:{ball:'#252936',seam:'#d9af5d'}},
 {id:'ice',name:'Glacier',slot:'ball',rarity:'Epic',price:2000,style:{ball:'#8cd0e2',seam:'#264b7c'}},
