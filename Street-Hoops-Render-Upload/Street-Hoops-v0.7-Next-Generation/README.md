@@ -63,3 +63,7 @@ Usa la versión de Node.js indicada en `.nvmrc` y ejecuta `npm ci`.
 `npm run build:offline` genera `dist/offline/Street-Hoops-Offline.html`.
 Abre ese HTML directamente para CPU y práctica. Para servir la compilación web
 en local, inicia el servidor con `STREET_HOOPS_WEB_BUILD=1 npm start`.
+
+Ejecuta `npm run check` para comprobar formato, lint, tipos e importaciones,
+ejecutar las pruebas y compilar ambas versiones. `npm run test:browser` comprueba
+el arranque del renderizador web y autónomo en Chrome.

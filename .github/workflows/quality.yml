@@ -1,0 +1,41 @@
+name: Quality
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: Street-Hoops-Render-Upload/Street-Hoops-v0.7-Next-Generation
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: Street-Hoops-Render-Upload/Street-Hoops-v0.7-Next-Generation/.nvmrc
+          package-manager-cache: false
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Run quality checks and build both clients
+        run: |
+          mkdir -p dist
+          npm run check 2>&1 | tee dist/check.log
+      - name: Open both builds in Chrome
+        run: npm run test:browser
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: quality-output
+          path: Street-Hoops-Render-Upload/Street-Hoops-v0.7-Next-Generation/dist/
+          if-no-files-found: warn
