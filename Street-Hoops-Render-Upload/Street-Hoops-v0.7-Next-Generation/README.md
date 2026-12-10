@@ -2,14 +2,15 @@
 
 Actualización del juego existente. Incluye Ranked 1v1 y 2v2, historia y entrenamiento conectados al mismo perfil, mejoras de atributos y nuevos menús. El proyecto no necesita paquetes npm externos.
 
-## Actualizar la web existente
+## Publicación
 
-1. Extraer el ZIP. Abrir https://github.com/oleg1111111437/street-hoops/upload/main/Street-Hoops-Render-Upload .
-2. Subir el contenido extraído **dentro de la carpeta existente** `Street-Hoops-Render-Upload`, sustituyendo los archivos de igual nombre; no añadir otro directorio envolvente ni subir únicamente el ZIP. Conservar la estructura `public/` y `tests/`. No subir archivos de datos ni contraseñas.
-3. Confirmar con Commit changes. Render tiene activado el despliegue automático. Comprobar el resultado en https://dashboard.render.com/web/srv-dcct31u8bjmc73dh5480 .
-4. Después de un despliegue exitoso, abrir https://street-hoops.onrender.com y recargar la página. El sitio anterior no se modifica por descargar este ZIP.
+La aplicación se mantiene en `Street-Hoops-Render-Upload/Street-Hoops-v0.7-Next-Generation`.
+El `Dockerfile` y su contexto de compilación están en ese directorio.
 
-Render: Docker, directorio raíz `Street-Hoops-Render-Upload`, Dockerfile `./Dockerfile`, contexto `.`. No cambiar estos ajustes si ya funcionan.
+Antes de publicar, verifica en Render la rama, el directorio raíz y el contexto de
+compilación. Usa el flujo de revisión de Git y coordina la publicación con el
+responsable del proyecto. Conserva los archivos de datos y las credenciales fuera
+del repositorio.
 
 ## Jugar
 
