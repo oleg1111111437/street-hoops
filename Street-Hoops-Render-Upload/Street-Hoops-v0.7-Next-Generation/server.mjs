@@ -19,6 +19,9 @@ import { DRILLS, startDrill, tickDrill } from './public/career.js';
 const base = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public'),
   rooms = new Map(),
   peers = new Set();
+const webBase =
+  process.env.STREET_HOOPS_WEB_BUILD === '1' ? path.join(path.dirname(base), 'dist', 'web') : base;
+const builtWebFiles = new Set(['index.html', 'style.css', 'game.js']);
 const PORT = Number(process.env.PORT) || 8080,
   HOST = process.env.HOST || '0.0.0.0';
 const codes = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789',
@@ -186,8 +189,17 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   try {
-    let data = await readFile(path.join(base, file));
+    const data = await readFile(path.join(builtWebFiles.has(file) ? webBase : base, file));
+    const etag = `"${createHash('sha256').update(data).digest('hex')}"`;
+    const matches = req.headers['if-none-match']
+      ?.split(',')
+      .some((value) => ['*', etag, `W/${etag}`].includes(value.trim()));
+    if (matches) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-cache' }).end();
+      return;
+    }
     res.writeHead(200, {
+      ETag: etag,
       'Content-Type': mime[path.extname(file)],
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'no-cache',

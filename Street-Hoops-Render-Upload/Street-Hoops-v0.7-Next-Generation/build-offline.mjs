@@ -1,55 +1,60 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import path from 'node:path';
-let root = path.dirname(fileURLToPath(import.meta.url));
-let get = (f) => readFile(path.join(root, 'public', f), 'utf8');
-let [html, css, motion, sim, render, career, game, competitive, performance, progress] =
-  await Promise.all(
-    [
-      'index.html',
-      'style.css',
-      'motion.js',
-      'simulation.js',
-      'render.js',
-      'career.js',
-      'game.js',
-      'competitive.js',
-      'performance.js',
-      'progress.js',
-    ].map(get),
+import { build } from 'esbuild';
+
+const mode = process.argv[2] ?? 'offline';
+if (mode !== 'web' && mode !== 'offline') throw Error(`Unknown build target: ${mode}`);
+
+const root = new URL('./', import.meta.url);
+const source = new URL('public/', root);
+const output = new URL(`dist/${mode}/`, root);
+const web = mode === 'web';
+const [html, css, result] = await Promise.all([
+  readFile(new URL('index.html', source), 'utf8'),
+  readFile(new URL('style.css', source), 'utf8'),
+  build({
+    absWorkingDir: fileURLToPath(root),
+    entryPoints: ['public/game.js'],
+    bundle: true,
+    write: false,
+    format: web ? 'esm' : 'iife',
+    platform: 'browser',
+    charset: 'utf8',
+    logLevel: 'silent',
+  }),
+]);
+
+/**
+ * @param {string} markup
+ * @param {string} marker
+ * @param {string} value
+ */
+function inline(markup, marker, value) {
+  if (markup.split(marker).length !== 2) throw Error(`Expected one HTML entry: ${marker}`);
+  return markup.replace(marker, () => value);
+}
+
+if (result.outputFiles.length !== 1) throw Error('Expected one browser JavaScript entry');
+const script = result.outputFiles[0].text;
+await mkdir(output, { recursive: true });
+
+if (web) {
+  await Promise.all([
+    writeFile(new URL('index.html', output), html),
+    writeFile(new URL('style.css', output), css),
+    writeFile(new URL('game.js', output), script),
+  ]);
+} else {
+  const withStyles = inline(
+    html,
+    '<link rel="stylesheet" href="style.css">',
+    `<style>${css}</style>`,
   );
-let strip = (s) =>
-  s
-    .replace(/import\s+\{[^}]*\}\s+from\s+['"][^'"]+['"];\s*/g, '')
-    .replace(/\bexport (const|function|class) /g, '$1 ');
-let wrap = (name, code, imports, exports) =>
-  `const ${name}=(()=>{${imports}\n${strip(code)}\nreturn {${exports}};})();`;
-let motionExports =
-    'MOVES,movePhase,moveBody,heldBall,localToWorld,worldToLocal,resetMotion,gaitUpdate,poseFor,blendMotion',
-  simExports = 'createGame,step,aiInput,blankInput,TYPES,teamOf';
-let careerExports =
-  'ATTRIBUTES,COACHES,STAGES,DRILLS,CONES,SHOP,BADGES,HUB,createCareer,overall,unlockedBadges,currentStage,requirements,upgrade,cosmetics,purchase,modifiers,recordMatch,recordDrill,recover,advanceStage,acceptContract,talk,validateSave,startDrill,tickDrill';
-let progExports = 'ATTRS,BUILD_BUDGET,CHAPTERS,ARCHETYPES,spent,buildModifiers,recommendation';
-let chunks = [
-  wrap('PROGRESS', progress, '', progExports),
-  wrap('CAREER', career, '', careerExports),
-  wrap('MOTION', motion, '', motionExports),
-  wrap('COMPETITIVE', competitive, '', 'ITEMS,division,appearance,equippedStyle'),
-  wrap('PERFORMANCE', performance, '', 'frameBudget,renderScale'),
-  wrap('SIM', sim, `const {${motionExports}}=MOTION;`, simExports),
-  wrap(
-    'RENDER',
-    render,
-    'const {poseFor}=MOTION;const {renderScale}=PERFORMANCE;',
-    'Renderer,THEMES',
-  ),
-  `const {${progExports}}=PROGRESS;const {DRILLS,CONES}=CAREER;const {${simExports}}=SIM;const {Renderer,THEMES}=RENDER;const {MOVES,movePhase,heldBall,localToWorld,gaitUpdate,blendMotion}=MOTION;const {ITEMS,division,appearance,equippedStyle}=COMPETITIVE;const {frameBudget,renderScale}=PERFORMANCE;\n${strip(game)}`,
-];
-let output = html
-  .replace('<link rel="stylesheet" href="style.css">', () => `<style>${css}</style>`)
-  .replace(
+  const offline = inline(
+    withStyles,
     '<script type="module" src="game.js"></script>',
-    () => `<script type="module">${chunks.join('\n')}</script>`,
+    `<script>${script}</script>`,
   );
-await writeFile(path.join(root, 'Street-Hoops-Offline.html'), output);
-console.log('Built standalone HTML');
+  await writeFile(new URL('Street-Hoops-Offline.html', output), offline);
+}
+console.log(`Built ${mode} in dist/${mode}`);

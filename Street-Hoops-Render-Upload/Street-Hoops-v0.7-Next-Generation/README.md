@@ -1,6 +1,6 @@
 # Street Hoops v0.7 — Next Generation
 
-Actualización del juego existente. Incluye Ranked 1v1 y 2v2, historia y entrenamiento conectados al mismo perfil, mejoras de atributos y nuevos menús. El proyecto no necesita paquetes npm externos.
+Actualización del juego existente. Incluye Ranked 1v1 y 2v2, historia y entrenamiento conectados al mismo perfil, mejoras de atributos y nuevos menús. El servidor puede ejecutarse desde el código fuente con Node.js.
 
 ## Publicación
 
@@ -55,3 +55,11 @@ Los mecanismos de validación son una base de seguridad (servidor autoritativo, 
 ## Estado de calidad
 
 Ver TEST-RESULTS.md. Los modelos y animaciones siguen siendo procedurales. Se han mejorado siluetas, articulaciones, pases y lectura de equipos, pero no se incluyen personajes profesionales licenciados, motion capture, motor PBR completo, cinemáticas de vídeo, interiores de entrenamiento detallados ni una simulación táctica exhaustiva con todas las variantes pick-and-roll/pick-and-pop y alley-oop. Las decisiones narrativas son breves y cambian condiciones de juego; no son una historia cinematográfica larga. Las pruebas físicas en un PC Windows y MacBook, y una prueba de cuatro navegadores remotos en Render, siguen pendientes. Los presets gráficos, límites de resolución y simulación fija a 60 Hz se conservan; no se promete una mejora de 10x ni 60 FPS en cualquier equipo.
+
+## Compilación local
+
+Usa la versión de Node.js indicada en `.nvmrc` y ejecuta `npm ci`.
+`npm run build:web` escribe los recursos web en `dist/web`.
+`npm run build:offline` genera `dist/offline/Street-Hoops-Offline.html`.
+Abre ese HTML directamente para CPU y práctica. Para servir la compilación web
+en local, inicia el servidor con `STREET_HOOPS_WEB_BUILD=1 npm start`.

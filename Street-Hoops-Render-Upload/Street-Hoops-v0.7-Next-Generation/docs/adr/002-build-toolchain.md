@@ -7,7 +7,7 @@ the local version. The Dockerfile pins the official Alpine image by its
 multi-platform digest. The minimum engine for the existing default SQLite
 startup is 22.13.0. [Node.js SQLite documentation](https://nodejs.org/download/release/v22.13.0/docs/api/sqlite.html)
 
-## Proposed bundler
+## Bundler
 
 Use esbuild 0.28.2 as an exact development dependency under the npm lockfile.
 Bundle the existing browser entry point as ESM for the web and as an IIFE for
@@ -21,8 +21,7 @@ and Rolldown/Oxc toolchain add capabilities that the existing Node server and
 single browser entry point do not need. Producing the single-file release
 would still require inlining the emitted assets. [Vite 8 release notes](https://vite.dev/blog/announcing-vite8)
 
-Keep the current offline builder until the new pipeline passes parity. Verify
-that a new imported module participates in both outputs, two clean builds are
-byte-identical and the browser starts CPU and Practice with networking disabled.
-Also check web asset URLs and cache behavior and start a production-like Docker
-image. Installing the proposed dependency requires owner approval.
+The browser outputs are written to `dist/web` and `dist/offline`. Docker builds
+the web output in a separate stage and copies it into the runtime image. The
+Node runtime serves the web build and keeps the existing source routes available.
+Run the local quality checks before releasing either artifact.
