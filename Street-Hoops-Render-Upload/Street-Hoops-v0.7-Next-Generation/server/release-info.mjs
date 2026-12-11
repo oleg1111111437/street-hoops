@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import metadata from '../package.json' with { type: 'json' };
+import { CURRENT_PROTOCOL } from '../public/shared/protocol.js';
+import { ACCOUNTS_SCHEMA_VERSION } from './accounts/schema.mjs';
 
 const { version } = metadata;
 
@@ -7,10 +9,8 @@ export const releaseManifest = new URL('../dist/release-manifest.json', import.m
 
 export const releaseVersion = {
   version,
-  // The current SQLite layout predates numbered migrations.
-  schemaVersion: 0,
-  // The existing wire format is the first recorded protocol revision.
-  protocolVersion: 1,
+  schemaVersion: ACCOUNTS_SCHEMA_VERSION,
+  protocolVersion: CURRENT_PROTOCOL,
 };
 
 /** @param {unknown} value */

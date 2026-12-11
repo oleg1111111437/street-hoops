@@ -19,7 +19,7 @@ export function createGameService({ auth, economy }) {
   /** @typedef {ReturnType<typeof import('../public/shared/training.js').startDrill>} Drill */
   /**
    * @typedef {object} Peer
-   * @property {(event: unknown) => void} transmit
+   * @property {(event: unknown, shared?: boolean) => void} transmit
    * @property {() => boolean} available
    * @property {boolean} closed
    * @property {number} protocol
@@ -115,7 +115,7 @@ export function createGameService({ auth, economy }) {
   }
 
   /**
-   * @param {(event: unknown) => void} transmit
+   * @param {(event: unknown, shared?: boolean) => void} transmit
    * @param {() => boolean} [available]
    * @returns {Peer}
    */
@@ -142,7 +142,17 @@ export function createGameService({ auth, economy }) {
     detach(peer);
   }
   function broadcast(r, m) {
-    for (let p of r.slots) if (p?.peer) send(p.peer, m);
+    const eventsByProtocol = new Map();
+    for (const slot of r.slots) {
+      const peer = slot?.peer;
+      if (!peer || peer.closed) continue;
+      let event = eventsByProtocol.get(peer.protocol);
+      if (!event) {
+        event = matchEventForWire(m, peer.protocol);
+        eventsByProtocol.set(peer.protocol, event);
+      }
+      peer.transmit(event, true);
+    }
   }
   function status(r) {
     return {

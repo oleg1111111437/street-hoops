@@ -57,19 +57,21 @@ const migrations = [
   `,
 ];
 
+export const ACCOUNTS_SCHEMA_VERSION = migrations.length;
+
 /** @param {import('./sqlite-repository.mjs').SQLiteAccountsRepository} store */
 export function migrate(store) {
   const { db } = store;
   const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-  if (!Number.isInteger(version) || version < 0 || version > migrations.length)
+  if (!Number.isInteger(version) || version < 0 || version > ACCOUNTS_SCHEMA_VERSION)
     throw Error('Unsupported accounts database schema');
-  if (version === migrations.length) return;
+  if (version === ACCOUNTS_SCHEMA_VERSION) return;
 
   store.transaction(() => {
     const current = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (!Number.isInteger(current) || current < version || current > migrations.length)
+    if (!Number.isInteger(current) || current < version || current > ACCOUNTS_SCHEMA_VERSION)
       throw Error('Unsupported accounts database schema');
-    for (let index = current; index < migrations.length; index++) {
+    for (let index = current; index < ACCOUNTS_SCHEMA_VERSION; index++) {
       db.exec(migrations[index]);
       db.exec(`PRAGMA user_version=${index + 1}`);
     }

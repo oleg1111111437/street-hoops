@@ -90,6 +90,44 @@ async function auth(c, token) {
 }
 
 test(
+  'a ranked room broadcasts the same live state in the negotiated wire formats',
+  { timeout: 9000 },
+  async (t) => {
+    const { url, child } = await server();
+    t.after(() => child.kill());
+    const accounts = await Promise.all(
+      ['mixed_current', 'mixed_legacy'].map((name) => register(url, name)),
+    );
+    const current = await client(url);
+    t.after(() => current.close());
+    const legacy = await client(url);
+    t.after(() => legacy.close());
+    current.send({ type: 'handshake', protocol: 3 });
+    await current.wait((message) => message.type === 'handshake-ok');
+    await Promise.all([auth(current, accounts[0].token), auth(legacy, accounts[1].token)]);
+    current.send({ type: 'ranked' });
+    legacy.send({ type: 'ranked' });
+    const start = await current.wait((message) => message.type === 'start');
+    const legacyStart = await legacy.wait((message) => message.type === 'start');
+    assert.ok(start.matchId);
+    assert.equal(legacyStart.matchId, undefined);
+    for (let i = 0; i < 2; i++) {
+      const snapshot = await current.wait((message) => message.type === 'state');
+      const priorFormat = await legacy.wait(
+        (message) => message.type === 'state' && message.seq === snapshot.seq,
+      );
+      assert.equal(snapshot.matchId, start.matchId);
+      assert.equal(priorFormat.matchId, undefined);
+      assert.equal(snapshot.tick, priorFormat.state.tick);
+      assert.deepEqual(snapshot.state.score, priorFormat.state.score);
+      assert.equal(snapshot.state.rng, undefined);
+      assert.equal(typeof priorFormat.state.rng, 'number');
+      assert.deepEqual(snapshot.state.players[0].foot, priorFormat.state.players[0].foot);
+    }
+  },
+);
+
+test(
   'four real WebSocket clients complete ranked 2v2 with a selected teammate, separate rating and synchronized state',
   { timeout: 110000 },
   async (t) => {

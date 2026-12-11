@@ -63,7 +63,12 @@ test(
     assert.deepEqual(await readiness.json(), { ok: true });
     const health = await fetch(url + '/health');
     assert.equal(health.status, 200);
-    assert.deepEqual((await health.json()).rooms, 0);
+    const healthBody = await health.json();
+    assert.equal(healthBody.rooms, 0);
+    assert.equal(
+      healthBody.release.schemaVersion,
+      accounts.db.prepare('PRAGMA user_version').get()?.user_version,
+    );
     const page = await fetch(url + '/');
     assert.equal(page.status, 200);
     assert.match(await page.text(), /Street Hoops/i);
@@ -108,7 +113,9 @@ test(
     const current = new WebSocket(`ws://127.0.0.1:${address.port}/ws`);
     await once(current, 'message', { signal: AbortSignal.timeout(2000) });
     const handshake = once(current, 'message', { signal: AbortSignal.timeout(2000) });
-    current.send(JSON.stringify({ type: 'handshake', protocol: 3 }));
+    current.send(
+      JSON.stringify({ type: 'handshake', protocol: healthBody.release.protocolVersion }),
+    );
     assert.deepEqual(JSON.parse((await handshake)[0].data), { type: 'handshake-ok', protocol: 3 });
     current.close();
 

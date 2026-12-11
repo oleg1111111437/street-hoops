@@ -39,6 +39,8 @@ export function createWebSocketTransport(
   const route = createCommandRouter(game.commands);
   /** @type {Map<WebSocket, Connection>} */
   const connections = new Map();
+  // Each room broadcast uses a fresh event. Reuse its wire bytes across peers.
+  const encodedBroadcasts = new WeakMap();
   let closing = false;
 
   /** @param {Connection} connection */
@@ -90,14 +92,20 @@ export function createWebSocketTransport(
       };
       connections.set(client, connection);
       const available = () => client.readyState === WebSocket.OPEN && !socket.destroyed;
-      const transmit = (/** @type {unknown} */ event) => {
+      const transmit = (/** @type {unknown} */ event, shared = false) => {
         if (!available()) return;
-        const data = JSON.stringify(event);
-        if (client.bufferedAmount + Buffer.byteLength(data) > maxBufferedBytes) {
+        const key = shared && event && typeof event === 'object' ? event : null;
+        let packet = key && encodedBroadcasts.get(key);
+        if (!packet) {
+          const data = JSON.stringify(event);
+          packet = { data, bytes: Buffer.byteLength(data) };
+          if (key) encodedBroadcasts.set(key, packet);
+        }
+        if (client.bufferedAmount + packet.bytes > maxBufferedBytes) {
           client.terminate();
           return;
         }
-        client.send(data);
+        client.send(packet.data);
       };
       const peer = game.connect(transmit, available);
       let window = performance.now();
