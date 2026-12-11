@@ -1,83 +1,11 @@
-import { COURT, FINISH_DISTANCE } from './game/config.js';
+import { DRILLS } from './content/drills.js';
+export { DRILLS };
 
-export const DRILLS = /** @type {const} */ ({
-  three: {
-    name: 'Three-point clinic',
-    desc: 'Make 3 of 5 shots beyond the arc.',
-    kind: 'shots',
-    zone: 'three',
-    attempts: 5,
-    goal: 3,
-    spot: /** @type {number[]} */ ([0, 1.3]),
-  },
-  mid: {
-    name: 'Mid-range clinic',
-    desc: 'Make 3 of 5 mid-range shots.',
-    kind: 'shots',
-    zone: 'mid',
-    attempts: 5,
-    goal: 3,
-    spot: /** @type {number[]} */ ([0, -1.7]),
-  },
-  free: {
-    name: 'Free-throw station',
-    desc: 'Make 4 of 5 stationary free throws.',
-    kind: 'shots',
-    zone: 'free',
-    attempts: 5,
-    goal: 4,
-    spot: /** @type {number[]} */ ([0, COURT.freeThrowZ]),
-  },
-  finish: {
-    name: 'Finishing clinic',
-    desc: `Make 4 of 5 shots inside ${FINISH_DISTANCE} m.`,
-    kind: 'shots',
-    zone: 'finish',
-    attempts: 5,
-    goal: 4,
-    spot: /** @type {number[]} */ ([1, -4.5]),
-  },
-  handles: {
-    name: 'Handle gauntlet',
-    desc: 'Execute 6 different dribble moves and reach a 3-move combo in 45 seconds.',
-    kind: 'moves',
-    seconds: 45,
-    goal: 6,
-  },
-  agility: {
-    name: 'Agility course',
-    desc: 'Touch six marked cones in order within 30 seconds.',
-    kind: 'cones',
-    seconds: 30,
-    goal: 6,
-  },
-  defense: {
-    name: 'Defensive challenge',
-    desc: 'Win a 1v1 and record a steal or block.',
-    kind: 'match',
-  },
-  passing: {
-    name: 'Team passing clinic',
-    desc: 'With an AI teammate, make 4 passes and record one assist in 90 seconds. B pass, N bounce, M lob.',
-    kind: 'team',
-    goal: 4,
-    seconds: 90,
-  },
-});
-export const CONES = [
-  [-4, 3],
-  [4, 2],
-  [-3, -1],
-  [3, -3],
-  [0, -5],
-  [0, 2],
-];
 // Drills consume real simulation events and positions, not menu clicks.
-/** @typedef {Exclude<keyof typeof DRILLS, 'defense'>} DrillId */
+/** @typedef {{[Id in keyof typeof DRILLS]: typeof DRILLS[Id]['kind'] extends 'match' ? never : Id}[keyof typeof DRILLS]} DrillId */
 /** @param {keyof typeof DRILLS} id */
 export function startDrill(id) {
-  let d = DRILLS[id];
-  if (!d || d.kind === 'match') throw Error('Invalid drill');
+  if (!Object.hasOwn(DRILLS, id) || DRILLS[id].kind === 'match') throw Error('Invalid drill');
   return {
     id: /** @type {DrillId} */ (id),
     start: 0,
@@ -95,66 +23,133 @@ export function startDrill(id) {
     summary: '',
   };
 }
-/**
- * @param {ReturnType<typeof startDrill>} r
- * @param {Pick<ReturnType<typeof import('../simulation.js').createGame>, 'players'|'ball'|'phase'|'time'> & { feedback: { zone?: string } | null }} s
- */
-export function tickDrill(r, s) {
-  if (r.done) return r;
-  let d = DRILLS[r.id],
-    p = s.players[0],
-    stats = p.stats,
-    finish = (/** @type {boolean} */ pass, /** @type {string} */ summary) => {
-      r.done = true;
-      r.passed = pass;
-      r.summary = summary;
-    };
-  if (d.kind === 'shots') {
-    if (stats.shots > r.lastShot) {
-      r.lastShot = stats.shots;
-      r.attempts++;
-      r.pending = { valid: s.feedback?.zone === d.zone, settled: false };
-    }
-    if (stats.made > r.lastMade) {
-      r.lastMade = stats.made;
-      if (r.pending?.valid && !r.pending.settled) r.made++;
-      if (r.pending) r.pending.settled = true;
-    }
-    if (
-      r.attempts >= d.attempts &&
-      (s.ball.owner === 0 || s.phase === 'scored' || s.phase === 'check' || s.ball.age > 4) &&
-      !p.charging
-    )
-      finish(r.made >= d.goal, `${r.made}/${r.attempts} valid makes`);
-    else if (s.time >= 120) finish(false, `${r.made}/${r.attempts} valid makes · time expired`);
-  } else if (d.kind === 'moves') {
-    const player =
-      /** @type {typeof p & { lastSkill: string, skillT: number, comboT: number, combo: number }} */ (
-        p
-      );
-    if (player.action !== r.lastAction) {
+/** @typedef {ReturnType<typeof startDrill>} DrillRun */
+/** @typedef {typeof DRILLS[keyof typeof DRILLS]} Drill */
+/** @typedef {Pick<ReturnType<typeof import('../simulation.js').createGame>, 'players'|'ball'|'phase'|'time'> & { feedback: { zone?: string } | null }} DrillState */
+/** @typedef {(pass: boolean, summary: string) => void} FinishDrill */
+
+export const DRILL_STRATEGIES = {
+  shots: {
+    teamSize: 1,
+    practice: true,
+    /**
+     * @param {Extract<Drill, {kind: 'shots'}>} d
+     * @param {DrillRun} r
+     * @param {DrillState} s
+     * @param {FinishDrill} finish
+     */
+    tick(d, r, s, finish) {
+      const p = s.players[0],
+        stats = p.stats;
+      if (stats.shots > r.lastShot) {
+        r.lastShot = stats.shots;
+        r.attempts++;
+        r.pending = { valid: s.feedback?.zone === d.zone, settled: false };
+      }
+      if (stats.made > r.lastMade) {
+        r.lastMade = stats.made;
+        if (r.pending?.valid && !r.pending.settled) r.made++;
+        if (r.pending) r.pending.settled = true;
+      }
       if (
-        player.lastSkill === player.action &&
-        player.skillT > 0 &&
-        !r.moves.includes(player.action)
+        r.attempts >= d.attempts &&
+        (s.ball.owner === 0 || s.phase === 'scored' || s.phase === 'check' || s.ball.age > 4) &&
+        !p.charging
       )
-        r.moves.push(player.action);
-      r.lastAction = player.action;
-    }
-    r.combo = Math.max(r.combo, player.comboT > 0 ? player.combo : 0);
-    if (r.moves.length >= d.goal && r.combo >= 3)
-      finish(true, `${r.moves.length} moves · combo ${r.combo}`);
-    else if (s.time >= d.seconds) finish(false, `${r.moves.length} moves · combo ${r.combo}`);
-  } else if (d.kind === 'team') {
-    if (stats.passes >= d.goal && stats.assists >= 1)
-      finish(true, `${stats.passes} passes · ${stats.assists} assists`);
-    else if (s.time >= d.seconds)
-      finish(false, `${stats.passes} passes · ${stats.assists} assists`);
-  } else {
-    let c = CONES[r.cone];
-    if (c && Math.hypot(p.x - c[0], p.z - c[1]) < 0.65) r.cone++;
-    if (r.cone >= d.goal) finish(true, `${r.cone}/${d.goal} checkpoints · ${s.time.toFixed(1)}s`);
-    else if (s.time >= d.seconds) finish(false, `${r.cone}/${d.goal} checkpoints`);
-  }
+        finish(r.made >= d.goal, `${r.made}/${r.attempts} valid makes`);
+      else if (s.time >= d.seconds)
+        finish(false, `${r.made}/${r.attempts} valid makes · time expired`);
+    },
+  },
+  moves: {
+    teamSize: 1,
+    practice: true,
+    /**
+     * @param {Extract<Drill, {kind: 'moves'}>} d
+     * @param {DrillRun} r
+     * @param {DrillState} s
+     * @param {FinishDrill} finish
+     */
+    tick(d, r, s, finish) {
+      const p = s.players[0];
+      const player =
+        /** @type {typeof p & { lastSkill: string, skillT: number, comboT: number, combo: number }} */ (
+          p
+        );
+      if (player.action !== r.lastAction) {
+        if (
+          player.lastSkill === player.action &&
+          player.skillT > 0 &&
+          !r.moves.includes(player.action)
+        )
+          r.moves.push(player.action);
+        r.lastAction = player.action;
+      }
+      r.combo = Math.max(r.combo, player.comboT > 0 ? player.combo : 0);
+      if (r.moves.length >= d.goal && r.combo >= d.combo)
+        finish(true, `${r.moves.length} moves · combo ${r.combo}`);
+      else if (s.time >= d.seconds) finish(false, `${r.moves.length} moves · combo ${r.combo}`);
+    },
+  },
+  team: {
+    teamSize: 2,
+    practice: false,
+    /**
+     * @param {Extract<Drill, {kind: 'team'}>} d
+     * @param {DrillRun} r
+     * @param {DrillState} s
+     * @param {FinishDrill} finish
+     */
+    tick(d, r, s, finish) {
+      const stats = s.players[0].stats;
+      if (stats.passes >= d.goal && stats.assists >= d.assists)
+        finish(true, `${stats.passes} passes · ${stats.assists} assists`);
+      else if (s.time >= d.seconds)
+        finish(false, `${stats.passes} passes · ${stats.assists} assists`);
+    },
+  },
+  cones: {
+    teamSize: 1,
+    practice: true,
+    /**
+     * @param {Extract<Drill, {kind: 'cones'}>} d
+     * @param {DrillRun} r
+     * @param {DrillState} s
+     * @param {FinishDrill} finish
+     */
+    tick(d, r, s, finish) {
+      const p = s.players[0];
+      let c = d.cones[r.cone];
+      if (c && Math.hypot(p.x - c[0], p.z - c[1]) < 0.65) r.cone++;
+      if (r.cone >= d.cones.length)
+        finish(true, `${r.cone}/${d.cones.length} checkpoints · ${s.time.toFixed(1)}s`);
+      else if (s.time >= d.seconds) finish(false, `${r.cone}/${d.cones.length} checkpoints`);
+    },
+  },
+  match: { teamSize: 1, practice: false },
+};
+
+/** @param {DrillRun} r @param {DrillState} state */
+export function tickDrill(r, state) {
+  if (r.done) return r;
+  const drill = DRILLS[r.id];
+  // The key and descriptor share the same discriminant.
+  const tick =
+    /** @type {(d: typeof drill, r: DrillRun, s: DrillState, finish: FinishDrill) => void} */ (
+      DRILL_STRATEGIES[drill.kind].tick
+    );
+  tick(drill, r, state, (passed, summary) => {
+    r.done = true;
+    r.passed = passed;
+    r.summary = summary;
+  });
   return r;
+}
+
+/** @param {keyof typeof DRILLS} id @param {number} [current] */
+export function drillMarkers(id, current = 0) {
+  const drill = DRILLS[id];
+  return drill?.kind === 'cones'
+    ? drill.cones.map(([x, z], i) => ({ x, z, active: i === current, done: i < current }))
+    : [];
 }

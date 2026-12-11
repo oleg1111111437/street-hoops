@@ -1,12 +1,8 @@
+import { appearance } from '../competitive.js';
+
+const { skin, hair, jersey, shorts, shoe, trim } = appearance();
 export const PALETTES = [
-  {
-    jersey: '#e8f4ed',
-    trim: '#23d9b8',
-    shorts: '#263b43',
-    skin: '#a96440',
-    hair: '#241c1c',
-    shoe: '#effcf4',
-  },
+  { jersey, trim, shorts, skin, hair, shoe },
   {
     jersey: '#f07d4f',
     trim: '#ffc08b',
@@ -23,7 +19,7 @@ export const PALETTES = [
 /** @param {number[]} offset @param {number[]} scale @param {string} [color] @returns {HairPart} */
 const strand = (offset, scale, color) => ({ offset, scale, color });
 
-const defaultFace = { w: 0.134, h: 0.183, jaw: 0.105, eye: 0.052, nose: 0.038 };
+export const DEFAULT_FACE = { w: 0.134, h: 0.183, jaw: 0.105, eye: 0.052, nose: 0.038 };
 const defaultHair = {
   regular: [strand([0, 0.112, -0.012], [0.139, 0.085, 0.133])],
   high: [strand([0, 0.112 + (0.15 - 0.085) * 0.5, -0.012], [0.139, 0.15, 0.133])],
@@ -39,7 +35,7 @@ const sidePart = (width, height) => [
 ];
 
 /** @type {Readonly<Record<string, FaceResource>>} */
-const builtinFaces = {
+export const FACE_RESOURCES = {
   putin: {
     w: 0.139,
     h: 0.177,
@@ -88,10 +84,10 @@ const builtinFaces = {
 
 /** @param {string} [id] @param {string} [hairStyle] @returns {FaceResource} */
 export function faceResource(id, hairStyle) {
-  if (id && Object.hasOwn(builtinFaces, id)) return builtinFaces[id];
+  if (id && Object.hasOwn(FACE_RESOURCES, id)) return FACE_RESOURCES[id];
   const style = /** @type {keyof typeof defaultHair} */ (hairStyle);
   return {
-    ...defaultFace,
+    ...DEFAULT_FACE,
     hair: Object.hasOwn(defaultHair, style) ? defaultHair[style] : defaultHair.regular,
   };
 }

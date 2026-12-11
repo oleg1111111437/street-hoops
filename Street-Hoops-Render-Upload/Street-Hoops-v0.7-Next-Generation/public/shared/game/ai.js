@@ -12,7 +12,7 @@ const fallbackDifficulty = {
   blockCharge: 0.36,
 };
 /** @type {Record<string, typeof fallbackDifficulty>} */
-const difficulties = {
+export const AI_DIFFICULTIES = {
   easy: { ...fallbackDifficulty, skill: 0.55, timingVariance: 0.16 },
   normal: { ...fallbackDifficulty, anticipation: 0.09 },
   hard: {
@@ -38,8 +38,8 @@ function guard(s, p) {
 
 /** @param {import('./state.js').GameState} s */
 export function aiInput(s, id = 1, difficulty = 'normal') {
-  const policy = Object.hasOwn(difficulties, difficulty)
-    ? difficulties[difficulty]
+  const policy = Object.hasOwn(AI_DIFFICULTIES, difficulty)
+    ? AI_DIFFICULTIES[difficulty]
     : fallbackDifficulty;
   let p = s.players[id],
     o = guard(s, p),

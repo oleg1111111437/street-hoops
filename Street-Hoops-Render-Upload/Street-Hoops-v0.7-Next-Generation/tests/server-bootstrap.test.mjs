@@ -74,6 +74,17 @@ test(
     assert.equal((await fetch(url + '/api/profile')).status, 401);
     assert.equal((await fetch(url + '/assets/models')).status, 410);
     assert.equal((await fetch(url + '/accounts.mjs')).status, 404);
+    for (const route of [
+      '/graphics/court-themes.js',
+      '/shared/content/chapters.js',
+      '/shared/content/drills.js',
+      '/shared/content/moves.js',
+    ]) {
+      const module = await fetch(url + route);
+      assert.equal(module.status, 200, route);
+      assert.match(module.headers.get('content-type') ?? '', /javascript/);
+      assert.match(await module.text(), /export const/);
+    }
 
     const socket = new WebSocket(`ws://127.0.0.1:${address.port}/ws`);
     const [greeting] = await once(socket, 'message', { signal: AbortSignal.timeout(2000) });

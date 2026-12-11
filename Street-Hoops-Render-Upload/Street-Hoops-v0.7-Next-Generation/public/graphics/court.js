@@ -1,168 +1,11 @@
+import { THEMES } from './court-themes.js';
 import { COURT } from '../shared/game/config.js';
 import { PI, TAU, courtGeometry } from './geometry.js';
 
-export const THEMES = {
-  tokyo: {
-    name: 'Neon Tokyo',
-    tag: 'ROOFTOP / NIGHT',
-    sky: '#171a38',
-    floor: '#273b52',
-    paint: '#455079',
-    line: '#d8ebff',
-    accent: '#46e9ec',
-    accent2: '#ff538f',
-    wall: '#252845',
-    light: '#9cc2ff',
-    ground: '#202539',
-  },
-  brooklyn: {
-    name: 'Brooklyn Street',
-    tag: 'STREET / GOLDEN HOUR',
-    sky: '#f6aa82',
-    floor: '#667278',
-    paint: '#aa664d',
-    line: '#f9e4d4',
-    accent: '#f5ab63',
-    accent2: '#efcc84',
-    wall: '#6b494a',
-    light: '#ffe3c3',
-    ground: '#5c5556',
-  },
-  barcelona: {
-    name: 'Barcelona Rooftop',
-    tag: 'ROOFTOP / SUNSET',
-    sky: '#d898a5',
-    floor: '#776e75',
-    paint: '#976055',
-    line: '#fff1d2',
-    accent: '#f6c26c',
-    accent2: '#e7b5cf',
-    wall: '#8c615f',
-    light: '#ffddb5',
-    ground: '#735f69',
-  },
-  venice: {
-    name: 'Venice Beach',
-    tag: 'BEACH / SUNSET',
-    sky: '#edbc9a',
-    floor: '#5999a5',
-    paint: '#c67a54',
-    line: '#fff4d8',
-    accent: '#ffcf7e',
-    accent2: '#ff946e',
-    wall: '#787772',
-    light: '#ffe5c5',
-    ground: '#caa17d',
-  },
-  underground: {
-    name: 'Underground Arena',
-    tag: 'INDUSTRIAL / NIGHT',
-    sky: '#272d31',
-    floor: '#444b4c',
-    paint: '#66514c',
-    line: '#e6d9c2',
-    accent: '#ffb34f',
-    accent2: '#c74b37',
-    wall: '#343c41',
-    light: '#ffcba1',
-    ground: '#303639',
-  },
-  penthouse: {
-    name: 'Luxury Penthouse',
-    tag: 'SKYLINE / BLUE HOUR',
-    sky: '#7182a6',
-    floor: '#6d6260',
-    paint: '#344453',
-    line: '#f4e3c2',
-    accent: '#f2d6a0',
-    accent2: '#9dbad5',
-    wall: '#364c62',
-    light: '#e6ecff',
-    ground: '#5a6572',
-  },
-  arena: {
-    name: 'Professional Arena',
-    tag: 'INDOOR / CHAMPIONSHIP',
-    sky: '#1c2531',
-    floor: '#b69068',
-    paint: '#345c8f',
-    line: '#f8ebd4',
-    accent: '#58a8ff',
-    accent2: '#cddbf1',
-    wall: '#253442',
-    light: '#f0f3ff',
-    ground: '#353844',
-  },
-  winter: {
-    name: 'Winter Court',
-    tag: 'SNOW / TWILIGHT',
-    sky: '#9eb7d1',
-    floor: '#49657d',
-    paint: '#708ea3',
-    line: '#edf6ff',
-    accent: '#b5edff',
-    accent2: '#e7b989',
-    wall: '#667f9a',
-    light: '#deedff',
-    ground: '#e1e9ed',
-  },
-  nyroof: {
-    name: 'New York Rooftop',
-    tag: 'ROOFTOP / BLUE HOUR',
-    sky: '#6f8397',
-    floor: '#5d6469',
-    paint: '#803f43',
-    line: '#efe6d5',
-    accent: '#e1b178',
-    accent2: '#9cafb9',
-    wall: '#4d5158',
-    light: '#e5d6c3',
-    ground: '#414d59',
-  },
-  university: {
-    name: 'University Arena',
-    tag: 'INDOOR / COLLEGE SERIES',
-    sky: '#202a38',
-    floor: '#c2a17a',
-    paint: '#6e263b',
-    line: '#f6ead3',
-    accent: '#b94d5f',
-    accent2: '#e2ba78',
-    wall: '#33343d',
-    light: '#fff0df',
-    ground: '#34343b',
-  },
-  rain: {
-    name: 'Rainy Night Court',
-    tag: 'STREET / RAIN',
-    sky: '#293846',
-    floor: '#394955',
-    paint: '#414653',
-    line: '#d0dfdf',
-    accent: '#9dc9ce',
-    accent2: '#e3ae72',
-    wall: '#303b47',
-    light: '#b8d5ef',
-    ground: '#27323d',
-  },
-  coastal: {
-    name: 'Mediterranean Coastal Court',
-    tag: 'COAST / MORNING',
-    sky: '#98c8de',
-    floor: '#749097',
-    paint: '#bb8b62',
-    line: '#faf4df',
-    accent: '#e8c08d',
-    accent2: '#5f8c9d',
-    wall: '#c0b7a3',
-    light: '#fff4db',
-    ground: '#b4b29e',
-  },
-};
-
 /** @param {keyof typeof THEMES} themeKey */
 export function buildCourt(themeKey) {
-  const t = THEMES[themeKey];
+  const t = THEMES[themeKey],
+    scenery = t.scenery;
   /** @type {import('./geometry.js').Primitive[]} */
   const objects = [];
   const crowd = [];
@@ -249,19 +92,19 @@ export function buildCourt(themeKey) {
   };
   for (
     let j = 0;
-    j < (['venice', 'underground', 'arena', 'university', 'coastal'].includes(themeKey) ? 0 : 18);
+    j < (['venice', 'underground', 'arena', 'university', 'coastal'].includes(scenery) ? 0 : 18);
     j++
   ) {
     let x = (j - 8.5) * 3.9,
       z = -13 - rnd() * 14,
-      h = 3 + rnd() * (['tokyo', 'nyroof', 'rain'].includes(themeKey) ? 14 : 7),
+      h = 3 + rnd() * (['tokyo', 'nyroof', 'rain'].includes(scenery) ? 14 : 7),
       w = 1.2 + rnd() * 0.7;
     let color =
-      themeKey === 'tokyo'
+      scenery === 'tokyo'
         ? j % 3 === 0
           ? '#344367'
           : '#27344f'
-        : themeKey === 'brooklyn'
+        : scenery === 'brooklyn'
           ? '#765153'
           : '#996f74';
     box([x, h / 2 - 1, z], [w, h / 2, 1.5], color);
@@ -274,7 +117,7 @@ export function buildCourt(themeKey) {
             [0.17, 0.29, 0.02],
             rnd() > 0.5 ? t.accent2 : '#526477',
             0,
-            themeKey === 'tokyo' ? 0.35 : 0,
+            scenery === 'tokyo' ? 0.35 : 0,
           );
       }
     if (j % 3 === 0) box([x, h - 0.97, z + 1.51], [w * 0.83, 0.055, 0.025], t.accent, 0, 0.6);
@@ -290,7 +133,7 @@ export function buildCourt(themeKey) {
       box([x, 0.4, z], [0.58, 0.08, 1.04], t.accent2, 0, 0.08);
     }
   }
-  if (themeKey === 'tokyo') {
+  if (scenery === 'tokyo') {
     for (let x of [-9, 9]) {
       box([x, 2, -9], [1.3, 1.05, 0.1], t.wall);
       for (let j = 0; j < 5; j++)
@@ -303,7 +146,7 @@ export function buildCourt(themeKey) {
         );
     }
   }
-  if (['venice', 'coastal'].includes(themeKey)) {
+  if (['venice', 'coastal'].includes(scenery)) {
     box([0, -0.52, -23], [32, 0.1, 14], '#5296b4');
     box([0, -0.22, -11], [25, 0.14, 3.8], '#d2b18a');
     for (let j = 0; j < 14; j++) {
@@ -325,7 +168,7 @@ export function buildCourt(themeKey) {
       }
     }
     add('sphere', [-14, 6, -34], [2.5, 2.5, 2.5], '#ffd9a1', 0, 0.7);
-    if (themeKey === 'coastal') {
+    if (scenery === 'coastal') {
       for (let x of [-14, -9, 9, 14]) {
         box([x, 1.8, -12], [2, 1.8, 1.3], '#ded4bf');
         box([x, 3.7, -12], [2.2, 0.15, 1.5], '#ad765a');
@@ -334,8 +177,8 @@ export function buildCourt(themeKey) {
       for (let j = 0; j < 7; j++) box([(j - 3) * 2.8, 0.18, -9.9], [1.3, 0.28, 0.25], '#d2c8b3');
     }
   }
-  if (['underground', 'arena', 'university'].includes(themeKey)) {
-    let arena = themeKey !== 'underground';
+  if (['underground', 'arena', 'university'].includes(scenery)) {
+    let arena = scenery !== 'underground';
     box([0, 5, -12], [14, 5, 0.3], t.wall);
     for (let x of [-12, 12]) box([x, 5, -1], [0.3, 5, 11.5], t.wall);
     for (let x = -12; x <= 12; x += 4) {
@@ -352,7 +195,7 @@ export function buildCourt(themeKey) {
         box(
           [x, y + 0.05, z],
           [0.32, 0.11, 0.29],
-          themeKey === 'university' ? '#6e263b' : arena ? '#355c91' : '#614b3f',
+          scenery === 'university' ? '#6e263b' : arena ? '#355c91' : '#614b3f',
         );
         if (rnd() > 0.25) {
           let c = ['#405b70', '#c9a175', '#d8ddd8', '#e17d54', '#627e85'][Math.floor(rnd() * 5)];
@@ -377,7 +220,7 @@ export function buildCourt(themeKey) {
       for (let x of [-8, 8]) box([x, 3.3, -11.55], [1.8, 0.95, 0.08], '#5b4135');
     }
   }
-  if (themeKey === 'winter') {
+  if (scenery === 'winter') {
     for (let x of [-8.7, 8.7])
       for (let z = -7; z < 7; z += 2.6) add('sphere', [x, 0.16, z], [0.77, 0.16, 0.9], '#edf5ff');
     for (let x of [-11, -8, 8, 11]) {
@@ -391,7 +234,7 @@ export function buildCourt(themeKey) {
       }
     }
   }
-  if (['penthouse', 'nyroof'].includes(themeKey)) {
+  if (['penthouse', 'nyroof'].includes(scenery)) {
     for (let x of [-8.7, 8.7]) {
       for (let j = 0; j < 5; j++) {
         let z = -7.4 + j * 3.1;
@@ -404,8 +247,8 @@ export function buildCourt(themeKey) {
       }
     }
   }
-  if (themeKey === 'brooklyn' || themeKey === 'barcelona') {
-    let bar = themeKey === 'barcelona';
+  if (scenery === 'brooklyn' || scenery === 'barcelona') {
+    let bar = scenery === 'barcelona';
     for (let side of [-1, 1]) {
       let x = side * 10.8;
       box([x, 2.25, -11.2], [2.45, 2.25, 1.1], bar ? '#b98b78' : '#875a50');
@@ -425,7 +268,7 @@ export function buildCourt(themeKey) {
           box([x, 1.0 + j * 0.27, -10.06], [2.42, 0.018, 0.018], '#5e4242');
     }
   }
-  if (themeKey === 'nyroof') {
+  if (scenery === 'nyroof') {
     for (let x of [-11, 11]) {
       box([x, 1.25, 4], [1.2, 1.25, 1.4], '#5d636b');
       for (let j = 0; j < 6; j++)
@@ -438,7 +281,7 @@ export function buildCourt(themeKey) {
         box([x > 0 ? 8.3 : -8.3, 1.7, z], [0.06, 0.8, 0.06], '#626b74');
     }
   }
-  if (themeKey === 'rain') {
+  if (scenery === 'rain') {
     for (let j = 0; j < 14; j++) {
       let x = ((j % 7) - 3) * 2.3,
         z = j < 7 ? -8.1 : 8.1;

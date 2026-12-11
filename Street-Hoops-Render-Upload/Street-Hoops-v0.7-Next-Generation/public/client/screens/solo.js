@@ -1,6 +1,8 @@
-import { CHAPTERS, recommendation } from '../../progress.js';
+import { recommendation } from '../../progress.js';
+import { CHAPTERS } from '../../shared/content/chapters.js';
+import { courtThemeId } from '../../graphics/court-themes.js';
 import { esc, runScreenAction } from './ui.js';
-import { DRILLS, CONES } from '../../shared/training.js';
+import { DRILLS, drillMarkers } from '../../shared/training.js';
 
 /** @param {import('./types.js').SoloContext} ctx */
 export function createSoloScreen(ctx) {
@@ -9,7 +11,7 @@ export function createSoloScreen(ctx) {
     let g = ctx.account.progress;
     ctx.showModal(
       'story',
-      `<div class="eyebrow">STORY / ROAD TO LEGEND</div><h2>YOUR STORY.</h2><p>${g.cleared.length}/5 chapters completed · ${ctx.account.ovr} OVR</p><div class="career-grid two">${CHAPTERS.map((c, i) => `<article class="career-feature"><div class="career-overline">CHAPTER 0${i + 1} · ${c.teamSize}V${c.teamSize}</div><h3>${c.name}</h3><p>${esc(c.coach)} · ${esc(c.rival)}</p><button class="${g.chapter === i ? 'primary' : 'mode'}" data-chapter="${i}" ${i > g.chapter ? 'disabled' : ''}>${i > g.chapter ? 'LOCKED' : g.cleared.includes(i) ? 'REPLAY' : 'CONTINUE'}</button></article>`).join('')}</div>`,
+      `<div class="eyebrow">STORY / ROAD TO LEGEND</div><h2>YOUR STORY.</h2><p>${g.cleared.length}/${CHAPTERS.length} chapters completed · ${ctx.account.ovr} OVR</p><div class="career-grid two">${CHAPTERS.map((c, i) => `<article class="career-feature"><div class="career-overline">CHAPTER 0${i + 1} · ${c.teamSize}V${c.teamSize}</div><h3>${c.name}</h3><p>${esc(c.coach)} · ${esc(c.rival)}</p><button class="${g.chapter === i ? 'primary' : 'mode'}" data-chapter="${i}" ${i > g.chapter ? 'disabled' : ''}>${i > g.chapter ? 'LOCKED' : g.cleared.includes(i) ? 'REPLAY' : 'CONTINUE'}</button></article>`).join('')}</div>`,
     );
     /** @type {NodeListOf<HTMLButtonElement>} */ (
       ctx.content.querySelectorAll('button[data-chapter]')
@@ -23,7 +25,7 @@ export function createSoloScreen(ctx) {
       g = ctx.account.progress;
     const active = ctx.showModal(
       'story',
-      `<div class="eyebrow">CHAPTER 0${index + 1} / ${c.name.toUpperCase()}</div><h2>${esc(c.name)}</h2><div class="story-scene"><span>COURT: ${ctx.THEMES[/** @type {keyof typeof ctx.THEMES} */ (c.map)].name.toUpperCase()}</span><p>${esc(c.intro)}</p></div><p><strong>${esc(c.coach)}:</strong> “Make every possession count.”</p><p>First to 11 · ${c.teamSize === 2 ? 'You and AI teammate Sol versus two AI rivals' : 'You versus ' + esc(c.rival)}. Your approach changes possession rules: patient play alternates after baskets; challenge play rewards the scoring team with the ball.</p>${g.cleared.includes(index) ? '<button id="replayStory" class="primary">REPLAY MATCH</button>' : c.choices.map(([id, text]) => `<button class="mode" data-choice="${id}">${esc(text)}</button>`).join('')}<button id="storyBack" class="ghost">← CHAPTERS</button>`,
+      `<div class="eyebrow">CHAPTER 0${index + 1} / ${c.name.toUpperCase()}</div><h2>${esc(c.name)}</h2><div class="story-scene"><span>COURT: ${ctx.THEMES[courtThemeId(c.map)].name.toUpperCase()}</span><p>${esc(c.intro)}</p></div><p><strong>${esc(c.coach)}:</strong> “Make every possession count.”</p><p>First to 11 · ${c.teamSize === 2 ? 'You and AI teammate Sol versus two AI rivals' : 'You versus ' + esc(c.rival)}. Your approach changes possession rules: patient play alternates after baskets; challenge play rewards the scoring team with the ball.</p>${g.cleared.includes(index) ? '<button id="replayStory" class="primary">REPLAY MATCH</button>' : c.choices.map(([id, text]) => `<button class="mode" data-choice="${id}">${esc(text)}</button>`).join('')}<button id="storyBack" class="ghost">← CHAPTERS</button>`,
     );
     ctx.$('storyBack').onclick = showStory;
     const replay = document.getElementById('replayStory');
@@ -89,9 +91,7 @@ export function createSoloScreen(ctx) {
       return;
     }
     const r = ctx.soloDrill;
-    const d = /** @type {{name: string, kind: string, goal?: number, attempts?: number}} */ (
-      DRILLS[ctx.soloCurrent.index]
-    );
+    const d = DRILLS[ctx.soloCurrent.index];
     title.textContent = d.name;
     detail.textContent = r
       ? d.kind === 'shots'
@@ -99,16 +99,10 @@ export function createSoloScreen(ctx) {
         : d.kind === 'moves'
           ? `${r.moves.length}/${d.goal} moves · combo ${r.combo}`
           : d.kind === 'team'
-            ? `${ctx.state.players[0].stats.passes}/${d.goal} passes · ${ctx.state.players[0].stats.assists}/1 assist`
-            : `${r.cone}/${d.goal} checkpoints`
+            ? `${ctx.state.players[0].stats.passes}/${d.goal} passes · ${ctx.state.players[0].stats.assists}/${d.assists} assist`
+            : `${r.cone}/${d.kind === 'cones' ? d.cones.length : 0} checkpoints`
       : 'WIN AND RECORD A STEAL OR BLOCK';
-    if (r && d.kind === 'cones')
-      ctx.renderer.markers = CONES.map(([x, z], i) => ({
-        x,
-        z,
-        active: i === r.cone,
-        done: i < r.cone,
-      }));
+    if (r && d.kind === 'cones') ctx.renderer.markers = drillMarkers(ctx.soloCurrent.index, r.cone);
   }
 
   function showSoloResult() {

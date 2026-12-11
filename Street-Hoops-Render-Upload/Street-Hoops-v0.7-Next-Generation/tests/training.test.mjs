@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DRILLS, CONES, startDrill, tickDrill } from '../public/shared/training.js';
+import { DRILLS, startDrill, tickDrill } from '../public/shared/training.js';
 import { createGame, step, blankInput, aiInput } from '../public/simulation.js';
 import { buildModifiers, freshProgress } from '../public/progress.js';
 
@@ -75,7 +75,7 @@ test('agility course requires reaching all actual checkpoints in order', () => {
     r = startDrill('agility');
   for (let t = 0; t < 1800 && !r.done; t++) {
     let p = s.players[0],
-      dest = CONES[r.cone],
+      dest = DRILLS.agility.cones[r.cone],
       dx = dest[0] - p.x,
       dz = dest[1] - p.z,
       l = Math.hypot(dx, dz) || 1;

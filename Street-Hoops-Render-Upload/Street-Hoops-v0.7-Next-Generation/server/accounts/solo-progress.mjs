@@ -1,4 +1,5 @@
-import { earn, upgradeBuild, ARCHETYPES, CHAPTERS } from '../../public/progress.js';
+import { earn, upgradeBuild, ARCHETYPES } from '../../public/progress.js';
+import { CHAPTERS } from '../../public/shared/content/chapters.js';
 import { day } from './calendar.mjs';
 
 export class SoloProgress {

@@ -1,6 +1,7 @@
 import { TEAM_GAME_PLAYERS, teamOf } from '../shared/game/roster.js';
 import { poseFor } from '../motion.js';
-import { buildCourt, buildNeighborhood, THEMES } from './court.js';
+import { buildCourt, buildNeighborhood } from './court.js';
+import { DEFAULT_THEME, courtThemeId } from './court-themes.js';
 import { PALETTES } from './characters.js';
 import { C, mat, segMat } from './geometry.js';
 import { addBall, addEnvironment, addMarkers, addNet } from './effects.js';
@@ -61,13 +62,13 @@ function sceneGeometry(objects) {
 /** @typedef {ReturnType<typeof sceneGeometry>} SceneGeometry */
 
 export class SceneBuilder {
-  court = buildCourt('tokyo');
+  court = buildCourt(DEFAULT_THEME);
   score = 0;
   impulseTime = -10;
 
-  /** @param {keyof typeof THEMES} id */
+  /** @param {string} id */
   setCourt(id) {
-    const key = Object.hasOwn(THEMES, id) ? id : 'tokyo';
+    const key = courtThemeId(id);
     if (this.court.id !== key || this.court.neighborhood) this.court = buildCourt(key);
   }
 

@@ -1,5 +1,5 @@
 import { CourtCamera } from './graphics/camera.js';
-import { THEMES } from './graphics/court.js';
+import { THEMES } from './graphics/court-themes.js';
 import { sceneDetail } from './graphics/quality.js';
 import { SceneBuilder } from './graphics/scene.js';
 import { SoftwareRenderer } from './graphics/software-renderer.js';

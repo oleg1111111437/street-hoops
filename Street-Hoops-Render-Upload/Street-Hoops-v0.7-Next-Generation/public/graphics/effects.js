@@ -70,7 +70,7 @@ export function addEnvironment({ obj, segment }, { time, phase }, court, detail)
         );
     }
   }
-  if (['brooklyn', 'barcelona', 'tokyo'].includes(court.id)) {
+  if (court.theme.ambience === 'traffic') {
     for (let j = 0; j < 2; j++) {
       let x = -16 + ((time * (1.9 + j * 0.35) + j * 15) % 32),
         z = -10.1 - j * 0.8;
@@ -87,7 +87,7 @@ export function addEnvironment({ obj, segment }, { time, phase }, court, detail)
         );
     }
   }
-  if (court.id === 'winter' && detail.extraEffects) {
+  if (court.theme.ambience === 'snow' && detail.extraEffects) {
     for (let i = 0; i < 18; i++) {
       let x = ((i * 3.19 + time * 0.19) % 20) - 10,
         z = ((i * 5.13) % 17) - 9,
@@ -95,7 +95,7 @@ export function addEnvironment({ obj, segment }, { time, phase }, court, detail)
       obj('sphere', [x, y, z], [0.026, 0.026, 0.026], '#edf7ff', 0, 0.3);
     }
   }
-  if (court.id === 'rain' && detail.extraEffects) {
+  if (court.theme.ambience === 'rain' && detail.extraEffects) {
     let count = detail.rain;
     for (let i = 0; i < count; i++) {
       let x = ((i * 3.13 + time * 0.6) % 18) - 9,

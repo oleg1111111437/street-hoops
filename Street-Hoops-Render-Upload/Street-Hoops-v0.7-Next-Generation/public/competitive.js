@@ -222,6 +222,16 @@ export const ITEMS = [
     style: { ball: '#d6af57', seam: '#f9edc3' },
   },
 ];
+export const COSMETIC_SLOTS = /** @type {const} */ ([
+  'skin',
+  'jersey',
+  'shoe',
+  'headband',
+  'sleeve',
+  'ball',
+]);
+export const HAIR_STYLES = ['crop', 'bald', 'high', 'fade'];
+
 export function appearance(raw = {}) {
   const base = {
     skin: '#a96440',
@@ -235,13 +245,13 @@ export function appearance(raw = {}) {
   };
   for (const k of ['skin', 'hair', 'jersey', 'shorts', 'shoe', 'trim'])
     if (typeof raw[k] === 'string' && /^#[a-f0-9]{6}$/i.test(raw[k])) base[k] = raw[k];
-  if (['crop', 'bald', 'high', 'fade'].includes(raw.hairStyle)) base.hairStyle = raw.hairStyle;
+  if (HAIR_STYLES.includes(raw.hairStyle)) base.hairStyle = raw.hairStyle;
   base.beard = raw.beard === true;
   return base;
 }
 export function equippedStyle(p) {
   let s = appearance(p?.appearance);
-  for (let slot of ['skin', 'jersey', 'shoe', 'headband', 'sleeve', 'ball']) {
+  for (const slot of COSMETIC_SLOTS) {
     let id = p?.equipped?.[slot],
       item = ITEMS.find((i) => i.id === id && i.slot === slot);
     if (item && p.inventory.includes(id)) Object.assign(s, item.style);

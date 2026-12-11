@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { DEFAULT_TARGET } from '../public/shared/game/config.js';
-import { CHAPTERS, buildModifiers } from '../public/progress.js';
-import { DRILLS, startDrill } from '../public/shared/training.js';
+import { buildModifiers } from '../public/progress.js';
+import { CHAPTERS } from '../public/shared/content/chapters.js';
+import { DRILLS, DRILL_STRATEGIES, startDrill } from '../public/shared/training.js';
 import { createGame } from '../public/simulation.js';
 
 /**
@@ -26,10 +27,15 @@ export function planSolo(profile, kind, index) {
     return { error: 'Unknown training session' };
   }
 
+  const choice = story
+    ? ch.choices.find(([id]) => id === profile.progress.choices[index])
+    : undefined;
+
   return {
     create() {
-      const practice = !story && !['match', 'team'].includes(d.kind);
-      const teamSize = story ? ch.teamSize : d.kind === 'team' ? 2 : 1;
+      const strategy = story ? null : DRILL_STRATEGIES[d.kind];
+      const practice = strategy?.practice ?? false;
+      const teamSize = strategy?.teamSize ?? ch.teamSize;
       const map = story ? ch.map : 'arena';
       const difficulty = story ? ch.difficulty : 'normal';
       const game = createGame({
@@ -39,7 +45,7 @@ export function planSolo(profile, kind, index) {
         modifiers: [buildModifiers(profile.progress, false)],
         practice,
         practiceSpot: practice && 'spot' in d ? d.spot : undefined,
-        makeItTakeIt: profile.progress.choices[index] === 'challenge',
+        makeItTakeIt: choice ? choice[2] : false,
         seed: randomBytes(4).readUInt32BE(0),
       });
       if (story) {

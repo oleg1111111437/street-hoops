@@ -13,8 +13,10 @@ import { createMatchSession } from './match.js';
 import { createTransport } from './transport.js';
 import { createAccount } from './account.js';
 import { TICK_HZ } from '../shared/game/config.js';
-import { DRILLS, CONES } from '../shared/training.js';
-import { CHAPTERS, buildModifiers } from '../progress.js';
+import { DRILLS, drillMarkers } from '../shared/training.js';
+import { courtThemeId } from '../graphics/court-themes.js';
+import { buildModifiers } from '../progress.js';
+import { CHAPTERS } from '../shared/content/chapters.js';
 import { createGame, blankInput, TYPES, teamOf } from '../simulation.js';
 import { Renderer, THEMES } from '../render.js';
 import { MOVES, heldBall, localToWorld } from '../motion.js';
@@ -25,6 +27,12 @@ import { createSnapshotView } from './snapshot-view.js';
 import { createAudioCues } from './audio-cues.js';
 import { element as $, field, messageOf } from './screens/ui.js';
 let canvas = /** @type {HTMLCanvasElement} */ ($('court'));
+for (const [select, entries] of /** @type {const} */ ([
+  ['map', Object.entries(THEMES)],
+  ['type', Object.entries(TYPES)],
+])) {
+  $(select).replaceChildren(...entries.map(([id, { name }]) => new Option(name, id)));
+}
 const menu = $('menu'),
   hud = $('hud'),
   modal = $('modal'),
@@ -257,7 +265,7 @@ function enableAudio() {
 }
 /** @param {string} k */
 function setMap(k) {
-  const name = /** @type {keyof typeof THEMES} */ (k);
+  const name = courtThemeId(k);
   renderer.setTheme(name);
   $('mapTitle').textContent = THEMES[name].name.toUpperCase();
   $('mapTag').textContent = THEMES[name].tag;
@@ -462,8 +470,7 @@ function onMessage(m, protocol) {
     rankedSize = m.teamSize || 1;
     for (let i = 0; i < 4; i++) style[i] = m.styles?.[i] || {};
     renderer.markers = [];
-    if (soloCurrent?.kind === 'training' && soloCurrent.index === 'agility')
-      renderer.markers = CONES.map(([x, z], i) => ({ x, z, active: i === 0, done: false }));
+    if (soloCurrent?.kind === 'training') renderer.markers = drillMarkers(soloCurrent.index);
     $('matchTitle').textContent = soloCurrent
       ? soloCurrent.kind === 'story'
         ? 'STORY / ' + CHAPTERS[soloCurrent.index].name.toUpperCase()
@@ -996,7 +1003,8 @@ function startLab() {
   for (let [k, m] of Object.entries(MOVES)) {
     let btn = document.createElement('button');
     btn.className = 'ghost';
-    btn.textContent = m.label + ' / ' + settings.keys[k].replace(/^Key|^Digit/g, '');
+    const binding = settings.keys[k];
+    btn.textContent = binding ? m.label + ' / ' + binding.replace(/^Key|^Digit/g, '') : m.label;
     btn.onclick = () => {
       labPulse = k;
       labTicks = 6;
