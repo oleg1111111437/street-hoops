@@ -18,10 +18,16 @@ boundaries before running the tests and building both clients. The type
 baseline records existing diagnostics. Resolve new diagnostics in the code and
 remove obsolete baseline entries as they are fixed.
 
-Require a green **Quality / quality** result and review before merging to
-`main`. Apply this gate manually until it is configured as a required GitHub
-check. A merge to `main` can trigger the Render deployment and needs the
-project owner's release approval.
+## Branches and deployment
+
+Develop and test on `dev`. Release stable versions from `dev` to `main` after
+review, a green **Quality / quality** result, and the project owner's release
+approval. Apply the quality gate manually until GitHub requires the check.
+
+The live Render service uses `main` as its deployment branch. Verify the
+linked branch and Auto-Deploy setting before a release. With On Commit enabled,
+pushing the approved update to `main` starts the deployment. The owner approves
+release and deployment settings.
 
 ## Release verification
 

@@ -21,3 +21,5 @@ Keep credentials in local environment configuration. A move of the application
 root requires a coordinated change to the Docker build and Render configuration.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for quality checks and release verification.
+The [development guide](docs/development-guide.md) describes the workflow for
+building Street Hoops with ChatGPT.
