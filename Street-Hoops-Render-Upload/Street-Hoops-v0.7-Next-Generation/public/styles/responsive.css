@@ -1,0 +1,135 @@
+@media (max-width: 680px) {
+  .career-ui .panel {
+    padding: 18px;
+  }
+  .career-grid.three,
+  .career-grid.two {
+    grid-template-columns: 1fr;
+  }
+  .career-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .career-tabs button {
+    padding: 8px;
+  }
+  .career-stage-track {
+    gap: 3px;
+  }
+  .career-footer span {
+    display: none;
+  }
+  #careerHud {
+    top: 204px;
+    right: 8px;
+    max-width: 170px;
+    padding: 8px;
+  }
+  .career-top h2 {
+    font-size: 25px;
+  }
+  .ovr {
+    width: 64px;
+    height: 64px;
+  }
+  .ovr strong {
+    font-size: 30px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-ring {
+    animation: none;
+  }
+}
+
+@media (max-width: 700px) {
+  header {
+    padding: 10px 14px;
+  }
+  .brand {
+    font-size: 16px;
+  }
+  .brand-icon {
+    font-size: 18px;
+  }
+  .overlay {
+    background: linear-gradient(90deg, #09121ff2, #09121fa8 60%, #09121f22);
+  }
+  .map-label {
+    display: none;
+  }
+  .bottomhud {
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+  }
+  .help {
+    display: none;
+  }
+  .player-info {
+    width: 165px;
+  }
+  .scoreboard {
+    top: 66px;
+  }
+  .team {
+    min-width: 77px;
+    padding: 9px 13px;
+  }
+  .scoremid {
+    padding: 8px 9px;
+  }
+  #notice {
+    top: 155px;
+    font-size: 13px;
+  }
+  .version {
+    display: none;
+  }
+  #nav {
+    top: 58px;
+    left: 10px;
+    right: 10px;
+    padding: 0;
+  }
+  #nav button {
+    padding: 10px 8px;
+    font-size: 10px;
+  }
+  .menu-inner {
+    top: 112px;
+    left: 18px;
+    width: min(420px, 89vw);
+    max-height: calc(100vh - 140px);
+    transform: none;
+  }
+  h1 {
+    font-size: 52px;
+  }
+  .store-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-height: 710px) {
+  .lead {
+    margin-bottom: 10px;
+  }
+  .selection {
+    margin-top: 7px;
+  }
+  select {
+    padding: 7px;
+  }
+  .version {
+    display: none;
+  }
+  .menu-inner {
+    top: 128px;
+    max-height: calc(100vh - 150px);
+    transform: none;
+  }
+  h1 {
+    font-size: clamp(43px, 5vw, 67px);
+  }
+}

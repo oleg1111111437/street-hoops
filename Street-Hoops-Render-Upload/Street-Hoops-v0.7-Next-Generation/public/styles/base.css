@@ -1,0 +1,30 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #101820;
+  color: #eef6f4;
+  font-family: Inter, Arial, Helvetica, sans-serif;
+  font-size: 14px;
+}
+
+button {
+  cursor: pointer;
+}
+
+h1 {
+  font-size: clamp(46px, 6.1vw, 94px);
+  font-weight: 1000;
+  font-style: italic;
+  letter-spacing: -0.06em;
+  line-height: 0.88;
+  margin: 19px 0 16px;
+  text-shadow: 0 10px 40px #0005;
+}
+
+[hidden] {
+  display: none !important;
+}

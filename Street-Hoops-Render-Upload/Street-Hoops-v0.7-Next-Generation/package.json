@@ -5,9 +5,31 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "format": "prettier --write \"**/*.{js,mjs}\" --ignore-path ../../.gitignore",
+    "format:check": "prettier --check \"**/*.{js,mjs}\" --ignore-path ../../.gitignore",
+    "lint": "eslint . --max-warnings=0",
+    "type:check": "node scripts/check-types.mjs",
+    "arch:check": "node scripts/check-architecture.mjs",
+    "build:web": "node build-offline.mjs web",
+    "build:offline": "node build-offline.mjs",
+    "check": "npm run format:check && npm run lint && npm run type:check && npm run arch:check && npm test && npm run build:web && npm run build:offline",
+    "test:browser": "bash scripts/browser-smoke.sh",
+    "release:manifest": "npm run build:web && npm run build:offline && node scripts/release.mjs write",
+    "release:verify": "node scripts/release.mjs verify",
+    "content:check": "node --test tests/content.test.mjs"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "esbuild": "0.28.2",
+    "eslint": "10.16.0",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3"
+  },
+  "dependencies": {
+    "ws": "8.23.2"
   }
 }

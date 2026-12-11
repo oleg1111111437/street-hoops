@@ -1,0 +1,169 @@
+import { C, TAU, segMat } from './geometry.js';
+import { faceResource } from './characters.js';
+
+/**
+ * Emit an articulated player in the shared scene. The rig uses player-local joints.
+ * @param {import('./scene.js').SceneGeometry} geometry
+ * @param {import('./scene.js').ScenePlayer} player
+ * @param {import('./quality.js').SceneDetail} detail
+ */
+export function addPlayer(geometry, player, detail) {
+  const { pose, palette: pal, indicator } = player;
+  const { draw, obj, segment, shadow } = geometry;
+  let j = pose.points,
+    dir = player.dir,
+    cs = Math.cos(dir),
+    sn = Math.sin(dir);
+  /** @param {number[]} point */
+  let P = ([x, y, z]) => [player.x + cs * x + sn * z, y + pose.jump, player.z - sn * x + cs * z];
+  /** @param {number[]} v @param {number[]} sc @param {string} c */
+  let E = (v, sc, c) => obj('sphere', P(v), sc, c, dir);
+  /** @param {number[]} a @param {number[]} b @param {number} r @param {string} c */
+  let S = (a, b, r, c, rz = r) => segment(P(a), P(b), r, c, rz);
+  /** @param {string} kind @param {number[]} a @param {number[]} b @param {number} r @param {string} c */
+  let M = (kind, a, b, r, c, rz = r) => draw(kind, segMat(P(a), P(b), r, rz), C(c));
+  shadow(player.x, player.z, 0.49);
+  {
+    /** @param {number[]} a @param {number[]} b */
+    let center = (a, b, t = 0.5) => a.map((v, i) => v + (b[i] - v) * t);
+    /** @param {number[]} v @param {number} x @param {number} y @param {number} z */
+    let off = (v, x, y, z) => [v[0] + x, v[1] + y, v[2] + z];
+    M('torso', off(j.pelvis, 0, -0.015, 0), off(j.chest, 0, 0.095, 0), 0.237, pal.jersey, 0.157);
+    E(j.pelvis, [0.232, 0.119, 0.155], pal.shorts);
+    E(off(j.chest, 0, 0.07, 0), [0.241, 0.09, 0.139], pal.jersey);
+    M('torso', off(j.pelvis, 0, -0.005, 0), off(j.pelvis, 0, 0.065, 0), 0.238, pal.trim, 0.158);
+    M('neck', off(j.chest, 0, 0.095, 0), off(j.head, 0, -0.118, 0), 0.093, pal.skin, 0.092);
+    const face = faceResource(pal.face, pal.hairStyle);
+    E(j.head, [face.w, face.h, 0.124], pal.skin);
+    E(off(j.head, 0, -0.074, 0.039), [face.jaw, 0.095, 0.099], pal.skin);
+    for (const part of face.hair)
+      E(
+        off(j.head, part.offset[0], part.offset[1], part.offset[2]),
+        part.scale,
+        part.color ?? pal.hair,
+      );
+    if (pal.headband) E(off(j.head, 0, 0.071, 0), [0.142, 0.022, 0.132], pal.headband);
+    if (pal.beard) E(off(j.head, 0, -0.116, 0.065), [0.102, 0.045, 0.089], pal.hair);
+    E(off(j.head, 0, -0.064, 0.131), [0.047, 0.008, 0.009], '#60423b');
+    E(off(j.head, 0, 0.005, 0.124), [face.nose, 0.052, 0.045], pal.skin);
+    for (let side of [-1, 1]) {
+      E(off(j.head, side * face.eye, 0.037, 0.111), [0.022, 0.013, 0.012], '#dbd0c0');
+      E(off(j.head, side * face.eye, 0.037, 0.123), [0.01, 0.012, 0.006], '#30282b');
+      E(
+        off(j.head, side * (face.eye + 0.003), 0.063, 0.113),
+        [0.029, 0.007, 0.011],
+        face.brow ?? pal.hair,
+      );
+      E(off(j.head, side * 0.138, -0.01, 0), [0.027, 0.058, 0.035], pal.skin);
+    }
+    E(off(j.chest, 0, 0.02, 0.15), [0.105, 0.025, 0.022], pal.trim);
+    if (detail.jerseyTrim) {
+      for (let side of [-1, 1]) {
+        S(
+          off(j.pelvis, side * 0.206, 0.07, 0.015),
+          off(j.chest, side * 0.226, -0.025, 0.018),
+          0.012,
+          pal.trim,
+        );
+        S(
+          off(j.chest, side * 0.1, 0.11, 0.14),
+          off(j.neck, side * 0.07, -0.12, 0.1),
+          0.011,
+          pal.trim,
+        );
+      }
+    }
+    let number = player.id + 1;
+    /** @type {Record<number, number[]>} */
+    const segs = { 1: [1, 2], 2: [0, 1, 6, 4, 3], 3: [0, 1, 6, 2, 3], 4: [5, 6, 1, 2] };
+    const coords = [
+      [
+        [-0.044, 0.074],
+        [0.044, 0.074],
+      ],
+      [
+        [0.044, 0.074],
+        [0.044, 0],
+      ],
+      [
+        [0.044, 0],
+        [0.044, -0.074],
+      ],
+      [
+        [-0.044, -0.074],
+        [0.044, -0.074],
+      ],
+      [
+        [-0.044, 0],
+        [-0.044, -0.074],
+      ],
+      [
+        [-0.044, 0.074],
+        [-0.044, 0],
+      ],
+      [
+        [-0.044, 0],
+        [0.044, 0],
+      ],
+    ];
+    if (detail.jerseyNumber) {
+      let pos = center(j.pelvis, j.chest, 0.63);
+      for (let n of segs[number] || segs[1]) {
+        let [a, b] = coords[n];
+        S(off(pos, a[0], a[1], 0.165), off(pos, b[0], b[1], 0.165), 0.009, pal.trim);
+      }
+    }
+    for (let tag of ['L', 'R']) {
+      let h = j['hip' + tag],
+        k = j['knee' + tag],
+        f = j['ankle' + tag],
+        sh = j['shoulder' + tag],
+        el = j['elbow' + tag],
+        hand = j['hand' + tag];
+      const footYaw = player.footYaw[tag === 'R' ? 1 : 0];
+      const fd = footYaw - dir;
+      /** @param {number} x @param {number} y @param {number} z */
+      const shoePoint = (x, y, z) =>
+        off(f, Math.cos(fd) * x + Math.sin(fd) * z, y, -Math.sin(fd) * x + Math.cos(fd) * z);
+      /** @param {number[]} v @param {number[]} sc @param {string} c */
+      const shoe = (v, sc, c) => obj('sphere', P(v), sc, c, footYaw);
+      let cuff = center(h, k, 0.78);
+      M('shorts', h, cuff, 0.116, pal.shorts, 0.11);
+      M('shorts', center(h, k, 0.69), cuff, 0.118, pal.trim, 0.112);
+      M('thigh', cuff, k, 0.086, pal.skin, 0.083);
+      E(k, [0.064, 0.075, 0.069], pal.skin);
+      M('calf', k, f, 0.081, pal.skin, 0.083);
+      E(f, [0.084, 0.11, 0.083], '#edf1ee');
+      shoe(shoePoint(0, -0.027, 0.069), [0.105, 0.073, 0.19], pal.shoe);
+      shoe(shoePoint(0, -0.065, 0.07), [0.106, 0.032, 0.19], '#30313b');
+      if (detail.shoeTrim) {
+        shoe(shoePoint(0, -0.006, 0.115), [0.076, 0.042, 0.085], pal.trim);
+        for (let l = 0; l < 3; l++)
+          S(
+            shoePoint(-0.047, 0.021, 0.065 + l * 0.038),
+            shoePoint(0.047, 0.021, 0.065 + l * 0.038),
+            0.006,
+            '#e3ddd2',
+          );
+      }
+      E(sh, [0.096, 0.104, 0.091], pal.skin);
+      S(center(j.chest, sh, 0.56), center(j.chest, sh, 0.86), 0.102, pal.trim, 0.083);
+      M('upperArm', sh, el, 0.087, pal.sleeve && tag === 'R' ? pal.sleeve : pal.skin, 0.082);
+      E(el, [0.058, 0.064, 0.061], pal.skin);
+      M('forearm', el, hand, 0.071, pal.skin, 0.065);
+      E(hand, [0.058, 0.08, 0.045], pal.skin);
+    }
+  }
+  if (indicator) {
+    for (let j = 0, n = detail.indicatorSegments; j < n; j++) {
+      let a = (j / n) * TAU,
+        b = ((j + 1) / n) * TAU;
+      segment(
+        [player.x + Math.cos(a) * 0.44, 0.037, player.z + Math.sin(a) * 0.44],
+        [player.x + Math.cos(b) * 0.44, 0.037, player.z + Math.sin(b) * 0.44],
+        indicator.thickness,
+        indicator.color,
+      );
+    }
+  }
+}
