@@ -1,3 +1,6 @@
+import { clamp } from './shared/game/config.js';
+export { ARCHETYPES } from './shared/game/config.js';
+
 // Shared progression and scripted story. Only the server grants earned XP.
 export const ATTRS = {
   speed: 'Speed',
@@ -23,9 +26,7 @@ export const ATTRS = {
   balance: 'Balance',
   recovery: 'Recovery',
 };
-export const BUILD_BUDGET = 440,
-  ARCHETYPES = ['balanced', 'shooter', 'slasher', 'defender', 'playmaker', 'post'];
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+export const BUILD_BUDGET = 440;
 export const CHAPTERS = [
   {
     name: 'The Beginning',

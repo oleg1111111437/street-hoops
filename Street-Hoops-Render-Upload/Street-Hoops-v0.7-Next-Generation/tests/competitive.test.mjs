@@ -27,15 +27,15 @@ test('pixel caps limit 4K and high-DPI software renderer', () => {
   }
   assert.ok(renderScale('low', 1, 1280, 720, 0.5) < renderScale('high', 1, 1280, 720, 1));
 });
-test('account auth, reward transaction idempotency, purchase, persistent DB, cosmetic sanitization', () => {
+test('account auth, reward transaction idempotency, purchase, persistent DB, cosmetic sanitization', async () => {
   let dir = mkdtempSync(path.join(os.tmpdir(), 'hoops-'));
   try {
     let file = path.join(dir, 'data.sqlite'),
       a = new Accounts(file),
-      x = a.login('player_one', 'long-password', true),
-      y = a.login('player_two', 'long-password', true);
+      x = await a.login('player_one', 'long-password', true),
+      y = await a.login('player_two', 'long-password', true);
     assert.equal(a.auth(x.token), 'player_one');
-    assert.throws(() => a.login('player_one', 'wrongpass'));
+    await assert.rejects(a.login('player_one', 'wrongpass'));
     assert.throws(() => a.purchase('player_one', 'headband'));
     assert.equal(
       a.cosmetic('player_one', { jersey: '#ff0000', speed: 999 }).style.jersey,
@@ -70,9 +70,9 @@ test('account auth, reward transaction idempotency, purchase, persistent DB, cos
     rmSync(dir, { recursive: true, force: true });
   }
 });
-test('inactive player yields no currency; division ladder and cosmetic separation', () => {
+test('inactive player yields no currency; division ladder and cosmetic separation', async () => {
   let a = new Accounts(':memory:');
-  for (let n of ['player_a', 'player_b']) a.login(n, 'password123', true);
+  for (let n of ['player_a', 'player_b']) await a.login(n, 'password123', true);
   let r = a.settle('one', ['player_a', 'player_b'], 0, [11, 0], { active: [true, false] });
   assert.equal(r[0].coins, 0);
   assert.equal(r[1].coins, 0);
@@ -84,7 +84,7 @@ test('inactive player yields no currency; division ladder and cosmetic separatio
 test('monthly season rollover archives previous stats, resets RP and preserves inventory/coins', async () => {
   let { seasonFor } = await import('../accounts.mjs'),
     a = new Accounts(':memory:');
-  a.login('season_player', 'password123', true);
+  await a.login('season_player', 'password123', true);
   let p = a.get('season_player');
   p.season = '2020-01';
   p.rp = 1500;

@@ -62,14 +62,18 @@ test('walking, running and sprinting are distinct; planted feet remain fixed bet
     anchors = 0;
   advance(s, 20, { ...B(), z: -1 });
   for (let i = 0; i < 30; i++) {
-    let f = p.foot.map((x) => ({ ...x }));
+    const f = p.foot.map((x) => x && { ...x });
     step(s, [{ ...B(), z: -1 }, B()]);
-    for (let k = 0; k < 2; k++)
-      if (f[k].stance && p.foot[k].stance && Math.hypot(f[k].x - p.x, f[k].z - p.z) < 0.7) {
-        assert.equal(p.foot[k].x, f[k].x);
-        assert.equal(p.foot[k].z, f[k].z);
+    for (let k = 0; k < 2; k++) {
+      const current = p.foot[k];
+      const prior = f[k];
+      assert.ok(current && prior);
+      if (prior.stance && current.stance && Math.hypot(prior.x - p.x, prior.z - p.z) < 0.7) {
+        assert.equal(current.x, prior.x);
+        assert.equal(current.z, prior.z);
         anchors++;
       }
+    }
   }
   assert.ok(anchors > 10);
 });
@@ -103,19 +107,20 @@ test('stance feet stay planted through walking and a turn in place', () => {
       player.dir = Math.PI / 2 + (tick - 120) * 0.031;
     }
     gaitUpdate(player, 1 / 60);
-    assert.ok(player.foot.some((foot) => foot.stance));
+    assert.ok(player.foot.some((foot) => foot?.stance));
 
     if (previous) {
       for (let index = 0; index < player.foot.length; index++) {
         const before = previous[index];
         const foot = player.foot[index];
+        assert.ok(before && foot);
         if (before.stance && foot.stance) {
           assert.deepEqual([foot.x, foot.z, foot.yaw], [before.x, before.z, before.yaw]);
         }
         if (before.stance && !foot.stance) swings++;
       }
     }
-    previous = player.foot.map((foot) => ({ ...foot }));
+    previous = player.foot.map((foot) => foot && { ...foot });
   }
   assert.ok(swings > 0);
 });

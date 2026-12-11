@@ -12,7 +12,9 @@ RUN npm run build:web && npm run build:offline && node scripts/release.mjs write
 
 FROM node:22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498
 WORKDIR /app
-COPY --chown=node:node package.json server.mjs accounts.mjs ./
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-fund --no-audit
+COPY --chown=node:node server.mjs accounts.mjs ./
 COPY --chown=node:node public ./public
 COPY --chown=node:node server ./server
 COPY --from=build --chown=node:node /app/dist/web ./dist/web

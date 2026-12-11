@@ -1,0 +1,378 @@
+@keyframes quick-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 3px;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ghost {
+  border: 1px solid #ffffff3b;
+  background: #131c2bbc;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  border-radius: 4px;
+  padding: 12px 15px;
+  backdrop-filter: none;
+}
+
+.ghost:hover {
+  border-color: var(--teal);
+}
+
+.mode-buttons {
+  display: grid;
+  gap: 7px;
+}
+
+.mode-buttons button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  border: 1px solid #758f9b51;
+  border-radius: 5px;
+  padding: 13px 16px;
+  box-shadow: none;
+  transition:
+    transform 0.15s,
+    background 0.15s;
+}
+
+.mode-buttons button:hover {
+  transform: translateX(5px);
+  border-color: #a6f4de;
+}
+
+.mode-buttons button > span {
+  font-size: 11px;
+  opacity: 0.65;
+  font-weight: 800;
+}
+
+.mode-buttons button > div {
+  flex: 1;
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 0.3px;
+}
+
+.mode-buttons button small {
+  display: block;
+  font-size: 11px;
+  opacity: 0.74;
+  font-weight: 400;
+  margin-top: 3px;
+  letter-spacing: 0;
+}
+
+.mode-buttons button b {
+  font-size: 22px;
+}
+
+.primary {
+  background: var(--teal);
+  color: #1e1b17;
+}
+
+.mode {
+  background: #162431e6;
+  color: #edf8f7;
+}
+
+.meter-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  letter-spacing: 1.2px;
+  font-weight: 800;
+}
+
+.meter {
+  position: relative;
+  height: 15px;
+  border-radius: 3px;
+  background: #364353;
+  margin: 9px 0;
+  overflow: hidden;
+}
+
+.green-zone {
+  position: absolute;
+  height: 100%;
+  background: #46d4a0;
+}
+
+.meter #meterFill {
+  height: 100%;
+  background: #e5f7f788;
+  width: 0;
+}
+
+.meter #meterMarker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3px;
+  height: 100%;
+  background: #fff;
+  box-shadow: 0 0 7px white;
+}
+
+.modal {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #030a13b8;
+  backdrop-filter: none;
+  padding: 16px;
+}
+
+.panel {
+  position: relative;
+  width: min(470px, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  background: #111e2c;
+  border: 1px solid #6b81934d;
+  box-shadow: 0 25px 100px #0009;
+  border-radius: 5px;
+  padding: 29px;
+}
+
+.panel h2 {
+  font-style: italic;
+  font-size: 29px;
+  letter-spacing: -0.7px;
+  margin: 0 0 12px;
+}
+
+.panel p {
+  line-height: 1.55;
+  color: #b8cbd7;
+}
+
+.panel .primary,
+.panel .mode {
+  display: block;
+  width: 100%;
+  border: 1px solid #809a9d42;
+  border-radius: 4px;
+  padding: 12px;
+  font-weight: 800;
+  margin: 9px 0;
+}
+
+.panel label {
+  margin-top: 14px;
+}
+
+.panel .roomcode {
+  font-size: 38px;
+  letter-spacing: 8px;
+  font-weight: 900;
+  text-align: center;
+  color: var(--teal);
+  background: #091622;
+  padding: 14px;
+  border-radius: 6px;
+}
+
+.panel .note {
+  font-size: 12px;
+  color: #9badbe;
+}
+
+.panel .status {
+  color: var(--teal);
+}
+
+.panel table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.panel td,
+.panel th {
+  padding: 8px 5px;
+  border-bottom: 1px solid #ffffff1b;
+  text-align: right;
+}
+
+.panel td:first-child,
+.panel th:first-child {
+  text-align: left;
+}
+
+.panel .result {
+  font-size: 55px;
+  font-weight: 1000;
+  letter-spacing: -1px;
+  color: var(--teal);
+  text-align: center;
+  margin: 15px 0;
+}
+
+.career-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  background: #0b1521;
+  border: 1px solid #52677558;
+  border-radius: 5px;
+  margin: 15px 0 18px;
+}
+
+.career-metrics > div {
+  padding: 10px 12px;
+  border-right: 1px solid #52677548;
+}
+
+.career-metrics > div:last-child {
+  border-right: 0;
+}
+
+.career-metrics span {
+  display: block;
+  font-size: 9px;
+  color: #a6bbc9;
+  letter-spacing: 1px;
+  font-weight: 750;
+}
+
+.career-metrics strong {
+  display: block;
+  font-size: 23px;
+  margin-top: 4px;
+  color: #f2eee4;
+  font-variant-numeric: tabular-nums;
+}
+
+.career-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.career-grid.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.career-grid.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.career-feature,
+.career-slot,
+.career-attr {
+  border: 1px solid #62748355;
+  background: linear-gradient(140deg, #203244, #142332);
+  border-radius: 7px;
+  padding: 15px;
+  min-width: 0;
+}
+
+.career-feature .primary,
+.career-slot .primary {
+  background: #e8bc83;
+  color: #111d29;
+  box-shadow: none;
+}
+
+.career-feature .mode,
+.career-slot .mode {
+  background: #1b3444;
+  color: #eef6f6;
+}
+
+.career-feature .primary:disabled,
+.career-ui button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.search-visual {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 110px;
+  height: 110px;
+  margin: 12px auto 24px;
+  color: #91e7cd;
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: -0.08em;
+}
+
+.search-ring {
+  position: absolute;
+  inset: 0;
+  border: 2px solid rgba(145, 231, 205, 0.18);
+  border-top-color: #91e7cd;
+  border-right-color: #91e7cd;
+  border-radius: 50%;
+  animation: quick-spin 1.15s linear infinite;
+}
+
+.search-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #ffffff24;
+  font-size: 14px;
+}
+
+.search-info strong {
+  font-variant-numeric: tabular-nums;
+  color: #91e7cd;
+}
+
+.search-visual + h2 {
+  text-align: center;
+}
+
+.search-visual span {
+  font-variant-numeric: tabular-nums;
+}
+
+.career-grid .career-feature button {
+  margin-top: 12px;
+}
+
+.career-grid .career-feature button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.panel .career-attr .ghost:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.search-info + #searchFound {
+  font-weight: bold;
+  letter-spacing: 0.12em;
+  color: #a6e4c4;
+}

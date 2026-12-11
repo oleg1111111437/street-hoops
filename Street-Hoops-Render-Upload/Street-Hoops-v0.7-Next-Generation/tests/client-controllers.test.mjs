@@ -1,0 +1,235 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createAccount } from '../public/client/account.js';
+import { createAudioCues } from '../public/client/audio-cues.js';
+import { normalizeInput } from '../public/client/input.js';
+import { createLocalRuntime } from '../public/client/local-runtime.js';
+import { createNavigation } from '../public/client/navigation.js';
+import { createMatchSession } from '../public/client/match.js';
+import { createRankedQueue } from '../public/client/ranked.js';
+import { createSnapshotView } from '../public/client/snapshot-view.js';
+import { createTransport } from '../public/client/transport.js';
+import { blankInput, createGame, step } from '../public/simulation.js';
+
+test('an expired profile restore does not override an explicit login', async (t) => {
+  const values = new Map([['sh-account-token', 'previous']]);
+  const storage = /** @type {Storage} */ (
+    /** @type {unknown} */ ({
+      getItem: (/** @type {string} */ name) => values.get(name),
+      setItem: (/** @type {string} */ name, /** @type {string} */ value) => values.set(name, value),
+      removeItem: (/** @type {string} */ name) => values.delete(name),
+    })
+  );
+  /** @type {(value: Response) => void} */
+  let completeLogin = () => assert.fail('Expected a pending login');
+  t.mock.method(globalThis, 'fetch', (/** @type {string} */ route) =>
+    route === '/api/profile'
+      ? Promise.resolve(Response.json({ error: 'Expired' }, { status: 401 }))
+      : new Promise((resolve) => {
+          completeLogin = resolve;
+        }),
+  );
+  const identity = createAccount({ offline: false, storage, onChange() {} });
+  const restore = identity.restore();
+  const signingIn = identity.signIn('login', 'new_player', 'fixture_password');
+  await restore;
+  assert.equal(identity.profile, null);
+  completeLogin(Response.json({ token: 'updated', profile: { name: 'new_player' } }));
+  assert.equal(await signingIn, true);
+  assert.deepEqual(identity.profile, { name: 'new_player' });
+  assert.equal(values.get('sh-account-token'), 'updated');
+});
+
+test('an asynchronous response cannot reactivate a dismissed or replaced screen', () => {
+  const navigation = createNavigation();
+  const first = navigation.open('account');
+  assert.equal(first(), true);
+  const next = navigation.open('store');
+  assert.equal(first(), false);
+  assert.equal(next(), true);
+  navigation.close();
+  assert.equal(next(), false);
+  assert.equal(navigation.kind, '');
+});
+
+test('ranked queue sends one command per search and discards late updates after cancel', () => {
+  const queue = createRankedQueue(() => 123);
+  const search = queue.begin(2, 'partner');
+  assert.equal(search.started, 123);
+  assert.deepEqual(queue.authenticated(), { type: 'ranked', teamSize: 2, partner: 'partner' });
+  assert.equal(queue.authenticated(), null);
+  queue.progress(3, 4);
+  assert.equal(queue.current?.found, 3);
+  queue.clear();
+  queue.progress(4, 4);
+  assert.equal(queue.current, null);
+  assert.equal(queue.authenticated(), null);
+});
+
+test('match starts once, only accepts newer snapshots, and refreshes the same match on resume', () => {
+  const match = createMatchSession();
+  const matchId = 'ab'.repeat(24);
+  const state = createGame({ seed: 33 });
+  const first = { type: 'start', state, matchId, seq: 1, tick: 0 };
+  assert.equal(match.start(first, 3), 'ignore');
+  match.joined({ id: 0, token: 'abc', code: 'TEST' });
+  assert.equal(match.start(first, 3), 'start');
+  assert.equal(match.start(first, 3), 'ignore');
+  assert.equal(match.accepts({ ...first, seq: 3, tick: 4, state: { ...state, tick: 4 } }, 3), true);
+  assert.equal(
+    match.accepts({ ...first, seq: 2, tick: 3, state: { ...state, tick: 3 } }, 3),
+    false,
+  );
+  assert.equal(match.start({ ...first, matchId: 'aa'.repeat(24), seq: 4 }, 3), 'ignore');
+  assert.equal(
+    match.start({ ...first, seq: 4, tick: 5, state: { ...state, tick: 5 } }, 3),
+    'refresh',
+  );
+  match.clear();
+  assert.equal(
+    match.accepts({ ...first, seq: 5, tick: 6, state: { ...state, tick: 6 } }, 3),
+    false,
+  );
+});
+
+test('normalizes keyboard and gamepad, with keyboard priority per axis', () => {
+  const pad = /** @type {Gamepad} */ (
+    /** @type {unknown} */ ({
+      axes: [-1, 0.1],
+      buttons: Array.from({ length: 8 }, (_, index) => ({ pressed: index === 2 || index === 5 })),
+    })
+  );
+  const input = normalizeInput(new Set(['KeyD']), { right: 'KeyD' }, pad);
+  assert.equal(input.x, 1);
+  assert.equal(input.z, 0);
+  assert.equal(input.shoot, true);
+  assert.equal(input.move, 'cross');
+  assert.equal(normalizeInput(new Set(), {}, pad, 'spin').move, 'spin');
+});
+
+test('a late local frame runs a bounded fixed-tick budget with the same rules as direct stepping', () => {
+  const state = createGame({ seed: 17, practice: true });
+  const expected = structuredClone(state);
+  const input = { ...blankInput(), x: 1 };
+  let ticks = 0;
+  const local = createLocalRuntime();
+  const dropped = local.advance(state, 1, input, null, () => ticks++);
+  assert.ok(dropped > 0);
+  assert.ok(ticks > 0 && ticks < 60);
+  for (let i = 0; i < ticks; i++) step(expected, [input, blankInput()]);
+  assert.deepEqual(state, expected);
+  local.reset();
+  assert.equal(
+    local.advance(state, 0, input, null, () => assert.fail('Unexpected tick')),
+    0,
+  );
+});
+
+test('snapshot smoothing never mutates the source and snaps at a possession boundary', () => {
+  const view = createSnapshotView();
+  const original = createGame({ seed: 19 });
+  view.sample(original, 0, 100);
+  const next = structuredClone(original);
+  next.tick++;
+  next.players[0].x += 2;
+  const position = view.sample(next, 0, 116).players[0].x;
+  assert.ok(position > original.players[0].x && position < next.players[0].x);
+  assert.equal(next.players[0].x, original.players[0].x + 2);
+  next.possession = 1 - original.possession;
+  assert.deepEqual(view.sample(next, 0, 132), next);
+});
+
+test('audio emits a score once from structured totals, independently of notice text', () => {
+  const state = createGame({ seed: 33 });
+  /** @type {string[]} */
+  const sounds = [];
+  const audio = createAudioCues((sound) => sounds.push(sound));
+  audio.reset(state);
+  state.ball.owner = -1;
+  state.event = 'BUCKET';
+  audio.observe(state);
+  assert.deepEqual(sounds, []);
+  state.event = '任意の通知';
+  state.score[0] += 2;
+  audio.observe(state);
+  audio.observe(structuredClone(state));
+  assert.deepEqual(sounds, ['score']);
+});
+
+/** @param {{handshakeMs?: number, url?: string|null}} [config] */
+function transportHarness({ handshakeMs = 50, url = 'ws://localhost/ws' } = {}) {
+  /** @type {{ readyState: number, send: (value: string) => void, close: () => void,
+   * onmessage?: (event: MessageEvent) => void, onclose?: () => void }[]} */
+  const sockets = [];
+  /** @type {Record<string, unknown>[]} */
+  const commands = [];
+  /** @type {string[]} */
+  const received = [];
+  const transport = createTransport({
+    url,
+    token: () => '12'.repeat(32),
+    onReady: () => received.push('ready'),
+    onDisconnect: () => received.push('disconnect'),
+    onEvent: (event) => received.push(event.type),
+    handshakeMs,
+    createSocket() {
+      const socket = {
+        readyState: 1,
+        /** @param {string} value */
+        send(value) {
+          commands.push(JSON.parse(value));
+        },
+        close() {
+          socket.readyState = 3;
+        },
+      };
+      sockets.push(socket);
+      return /** @type {WebSocket} */ (/** @type {unknown} */ (socket));
+    },
+  });
+  return { transport, sockets, commands, received };
+}
+
+test('transport negotiates v3, authenticates once, and ignores old-socket messages', async () => {
+  const { transport, sockets, commands, received } = transportHarness();
+  const ready = transport.connect();
+  assert.equal(ready, transport.connect());
+  const socket = sockets[0];
+  assert.equal(transport.send({ type: 'input', input: blankInput() }), false);
+  assert.deepEqual(commands, []);
+  socket.onmessage?.(
+    new MessageEvent('message', { data: '{"type":"hello","protocol":3,"versions":[3,2]}' }),
+  );
+  assert.deepEqual(commands, [{ type: 'handshake', protocol: 3 }]);
+  assert.equal(transport.send({ type: 'ping', t: 10 }), false);
+  assert.equal(commands.length, 1);
+  socket.onmessage?.(new MessageEvent('message', { data: '{"type":"handshake-ok","protocol":3}' }));
+  await ready;
+  assert.deepEqual(commands[1], { type: 'auth', token: '12'.repeat(32) });
+  assert.equal(transport.send({ type: 'ping', t: 11 }), true);
+  assert.deepEqual(commands[2], { type: 'ping', t: 11 });
+  socket.onmessage?.(
+    new MessageEvent('message', { data: '{"type":"authenticated","name":"player"}' }),
+  );
+  assert.deepEqual(received, ['ready', 'authenticated']);
+  transport.close();
+  socket.onmessage?.(
+    new MessageEvent('message', { data: '{"type":"queue","found":2,"needed":2}' }),
+  );
+  socket.onclose?.();
+  assert.deepEqual(received, ['ready', 'authenticated']);
+});
+
+test('transport distinguishes timeout, offline, cancellation and unsupported protocol', async () => {
+  const { transport, sockets } = transportHarness();
+  const stale = assert.rejects(transport.connect(), { code: 'UPDATE_REQUIRED' });
+  sockets[0].onmessage?.(new MessageEvent('message', { data: '{"type":"hello","protocol":1}' }));
+  await stale;
+  const canceled = assert.rejects(transport.connect(), { code: 'CANCELED' });
+  transport.close();
+  await canceled;
+  await assert.rejects(transport.connect(), { code: 'TIMEOUT' });
+  const offline = transportHarness({ url: null });
+  await assert.rejects(offline.transport.connect(), { code: 'OFFLINE' });
+  assert.equal(offline.sockets.length, 0);
+});

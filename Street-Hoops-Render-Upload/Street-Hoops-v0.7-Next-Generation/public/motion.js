@@ -1,6 +1,7 @@
+import { IDEAL_RELEASE, clamp } from './shared/game/config.js';
+
 // Shared authored motion curves. All positions are in metres, all timings in seconds.
 const PI = Math.PI,
-  clamp = (x, a, b) => Math.max(a, Math.min(b, x)),
   mix = (a, b, t) => a + (b - a) * t;
 const smooth = (t) => t * t * (3 - 2 * t);
 const sample = (keys, t) => {
@@ -416,7 +417,7 @@ export function heldBall(p) {
     return [
       0.13 * p.hand,
       1.32 +
-        0.77 * clamp(p.charge / 0.72, 0, 1) +
+        0.77 * clamp(p.charge / IDEAL_RELEASE, 0, 1) +
         (p.gatherLift || 0) +
         (p.gatherDunk ? 0.18 * clamp((p.charge - 0.42) / 0.3, 0, 1) : 0),
       p.gatherDunk ? 0.45 : 0.37,
@@ -533,27 +534,90 @@ export function gaitUpdate(p, dt) {
     } else f.y = 0;
   }
 }
+const motionScalars = /** @type {const} */ ([
+  'gaitSpeed',
+  'brake',
+  'slide',
+  'leanX',
+  'leanZ',
+  'gatherLift',
+]);
+const motionCycles = /** @type {const} */ (['gait', 'dribblePhase']);
+
+/** @typedef {import('./shared/game/state-types.js').PlayerState} PlayerState */
+/**
+ * @typedef {Pick<PlayerState,
+ * 'id'|'x'|'z'|'vx'|'vz'|'dir'|'foot'|'action'|'actionT'|'actionDur'|'jump'|'jumpDur'|'jumpHeight'|
+ * 'charging'|'charge'|'hand'|'moveHand'|'moveFrom'|'gait'|'gaitSpeed'|'brake'|'slide'|'leanX'|'leanZ'|
+ * 'gatherLift'|'gatherDunk'|'dribblePhase'> & {prev: Pick<PlayerState['prev'], 'stance'>}} MotionPlayer
+ */
+
+/** @param {MotionPlayer} player @param {number} i */
+function neutralSupport(player, i) {
+  const [x, z] = localToWorld(player, i ? 0.16 : -0.16, 0);
+  return {
+    x,
+    z,
+    y: 0,
+    yaw: player.dir,
+    stance: true,
+    swing: 0,
+    duration: 0,
+    from: [x, z],
+    fromYaw: player.dir,
+  };
+}
+
 export function blendMotion(out, next, k) {
-  for (const c of ['gaitSpeed', 'brake', 'slide', 'leanX', 'leanZ', 'gatherLift'])
-    out[c] = mix(out[c] || 0, next[c] || 0, k);
-  for (const c of ['gait', 'dribblePhase']) {
-    let a = out[c] || 0,
-      b = next[c] || 0,
-      d = ((b - a + 1.5) % 1) - 0.5;
-    out[c] = (a + d * k + 1) % 1;
+  Object.assign(out, interpolatedMotion(out, next, k));
+}
+
+/**
+ * The view interpolates only continuous motion fields. Action IDs, ownership and
+ * the timers used by the shared pose remain on the latest simulation snapshot.
+ * @param {MotionPlayer} previous
+ * @param {MotionPlayer} next
+ * @param {number} k
+ */
+export function blendPlayerMotion(previous, next, k) {
+  return {
+    ...next,
+    ...interpolatedMotion(previous, next, k),
+    x: mix(previous.x, next.x, k),
+    z: mix(previous.z, next.z, k),
+    vx: mix(previous.vx, next.vx, k),
+    vz: mix(previous.vz, next.vz, k),
+    dir: previous.dir + angleDelta(previous.dir, next.dir) * k,
+  };
+}
+
+/** @param {MotionPlayer} previous @param {MotionPlayer} next @param {number} k */
+function interpolatedMotion(previous, next, k) {
+  const scalars = /** @type {Pick<MotionPlayer, typeof motionScalars[number]>} */ ({});
+  for (const key of motionScalars) scalars[key] = mix(previous[key] || 0, next[key] || 0, k);
+  const cycles = /** @type {Pick<MotionPlayer, typeof motionCycles[number]>} */ ({});
+  for (const key of motionCycles) {
+    const start = previous[key] || 0;
+    const end = next[key] || 0;
+    const delta = ((end - start + 1.5) % 1) - 0.5;
+    cycles[key] = (start + delta * k + 1) % 1;
   }
-  out.foot = next.foot?.map((b, i) => {
-    let a = out.foot?.[i];
-    if (!b) return null;
-    if (!a) return { ...b };
+  const foot = next.foot?.map((future, index) => {
+    const displayed = previous.foot?.[index];
+    if (!displayed && !future) return null;
+    const start = displayed ?? neutralSupport(previous, index);
+    const end = future ?? neutralSupport(next, index);
+    if (!future && Math.hypot(start.x - end.x, start.y, start.z - end.z) < 0.01) return null;
+    const yaw = start.yaw ?? next.dir;
     return {
-      ...b,
-      x: mix(a.x, b.x, k),
-      z: mix(a.z, b.z, k),
-      y: mix(a.y, b.y, k),
-      yaw: (a.yaw ?? next.dir) + angleDelta(a.yaw ?? next.dir, b.yaw ?? next.dir) * k,
+      ...end,
+      x: mix(start.x, end.x, k),
+      z: mix(start.z, end.z, k),
+      y: mix(start.y, end.y, k),
+      yaw: yaw + angleDelta(yaw, end.yaw ?? next.dir) * k,
     };
   }) || [null, null];
+  return { ...scalars, ...cycles, foot };
 }
 // Shared procedural pose. Feet are anchored in world coordinates during stance; joints use two-segment IK.
 function knee(a, b, l1, l2, hint) {
@@ -568,10 +632,31 @@ function knee(a, b, l1, l2, hint) {
     vl = Math.hypot(...v) || 1;
   return a.map((x, i) => x + n[i] * along + (v[i] / vl) * height);
 }
-export function poseFor(p, ball) {
+const shotPoses = new Set([
+  'shoot',
+  'pullup',
+  'fadeaway',
+  'stepShot',
+  'hop',
+  'floater',
+  'layup',
+  'reverse',
+  'finger',
+  'contactLayup',
+  'dunk',
+  'twoDunk',
+  'windmill',
+  'tomahawk',
+  'reverseDunk',
+  'contactDunk',
+]);
+const dunkPoses = new Set(['dunk', 'twoDunk', 'reverseDunk', 'contactDunk']);
+
+/** @param {MotionPlayer} p */
+function locomotionPose(p) {
   let speed = Math.hypot(p.vx, p.vz),
     [, , yaw, crouch, sideLean, reach] = moveBody(p),
-    q = movePhase(p),
+    phase = movePhase(p),
     jump = p.charging
       ? p.gatherLift || 0
       : p.jump > 0
@@ -599,134 +684,149 @@ export function poseFor(p, ball) {
     leanZ = (p.leanZ || 0) * 0.8 + clamp(vz * 0.028, -0.12, 0.15) - (p.brake || 0) * 0.18;
   let cy = Math.cos(yaw),
     sy = Math.sin(yaw),
-    rotate = (v) => [v[0] * cy + v[2] * sy, v[1], -v[0] * sy + v[2] * cy];
-  let points = {
+    rotate = (/** @type {number[]} */ v) => [v[0] * cy + v[2] * sy, v[1], -v[0] * sy + v[2] * cy];
+  /** @type {Record<string, number[]>} */
+  const points = {
     pelvis: [0, hip, 0],
     chest: [leanX * 0.38, hip + 0.52, leanZ * 0.44],
     neck: [leanX * 0.53, hip + 0.72, leanZ * 0.65],
     head: [leanX * 0.6, hip + 0.92, leanZ * 0.7],
   };
-  let ballLocal = ball?.owner === p.id ? worldToLocal(p, ball.x, ball.z) : null;
-  let shoot = [
-    'shoot',
-    'pullup',
-    'fadeaway',
-    'stepShot',
-    'hop',
-    'floater',
-    'layup',
-    'reverse',
-    'finger',
-    'contactLayup',
-    'dunk',
-    'twoDunk',
-    'windmill',
-    'tomahawk',
-    'reverseDunk',
-    'contactDunk',
-  ].includes(p.action);
-  let t = 1 - (p.actionT || 0) / (p.actionDur || 0.65);
-  for (let i = 0; i < 2; i++) {
-    let side = i ? 1 : -1,
-      tag = i ? 'R' : 'L',
-      f = p.foot?.[i],
-      local = f ? worldToLocal(p, f.x, f.z) : [side * 0.16, 0];
-    let swing = Math.sin(PI * clamp(q, 0, 1));
-    let foot = [local[0], 0.1 + (f?.y || 0), local[1]];
-    if (MOVES[p.action]) {
-      foot[0] += side * crouch * 0.4;
-      foot[2] += reach * side * swing;
-      foot[1] += 0.11 * Math.abs(reach) * swing;
-    }
-    if (jump > 0) {
-      foot[0] = side * (p.action === 'hop' ? 0.3 : 0.18);
-      foot[2] =
-        side *
-        (p.action === 'reverse' || p.action === 'reverseDunk'
-          ? -0.31
-          : p.action === 'finger' || p.action === 'floater'
-            ? 0.26
-            : shoot
-              ? 0.16
-              : 0.09);
-      foot[1] = 0.1 + Math.sin(PI * clamp(t, 0, 1)) * (p.action === 'tomahawk' ? 0.24 : 0.13);
-    }
-    let h = rotate([side * 0.14, hip, 0]);
-    let leg = foot.map((v, k) => v - h[k]),
-      len = Math.hypot(...leg);
-    if (len > 0.948) {
-      foot = h.map((v, k) => v + (leg[k] * 0.948) / len);
-    }
-    let sh = rotate([points.chest[0] + side * 0.275, hip + 0.59, points.chest[2]]);
-    let armSwing = Math.sin(p.gait * PI * 2 + i * PI) * Math.min(0.34, speed * 0.08),
-      armBend = clamp(speed / 4, 0, 1);
-    let hand = [
-      side * (0.29 + 0.045 * armBend),
-      hip + 0.03 + 0.18 * armBend + 0.12 * armBend * Math.max(0, armSwing / 0.34),
-      0.09 + armSwing,
-    ];
-    if (ballLocal) {
-      let v = heldBall(p),
-        active = v[0] * side >= 0;
-      if (active || p.charging || p.action === 'fake') {
-        let y = ball.y;
-        hand = [
-          active ? ballLocal[0] : ballLocal[0] + side * 0.15,
-          Math.max(hip - 0.33, y + 0.13) - jump,
-          ballLocal[1] - 0.02,
-        ];
-        if (p.charging || p.action === 'fake')
-          hand = [ballLocal[0] + side * 0.1, y + 0.05 - jump, ballLocal[1] - 0.04];
-      }
-    } else if (shoot) {
-      let a = clamp(t, 0, 1),
-        lift = (1 - a) * 0.74 + 0.34 * Math.sin(PI * a);
-      let dunk = p.action.toLowerCase().includes('dunk');
-      let rev = p.action.toLowerCase().includes('reverse');
-      let armX = side * (p.action === 'windmill' ? 0.15 + 0.4 * Math.sin(a * PI * 2) : 0.19);
-      hand = [
-        armX,
-        hip + 0.48 + lift * (dunk ? 0.79 : 0.65),
-        rev ? -0.18 : 0.32 + (p.action === 'tomahawk' ? -0.45 * Math.cos(a * PI) : 0),
-      ];
-      if (p.action === 'fadeaway') hand[2] -= 0.25 * Math.sin(a * PI);
-      if (p.action === 'floater' || p.action === 'finger') {
-        hand[2] += 0.26;
-        hand[1] -= 0.15;
-      }
-      if (p.action === 'contactLayup' || p.action === 'contactDunk') hand[0] += side * 0.12;
-      if (p.action === 'stepShot') hand[2] -= 0.15;
-      if (
-        ((dunk && p.action !== 'twoDunk') ||
-          ['reverse', 'finger', 'floater', 'contactLayup'].includes(p.action)) &&
-        side !== p.hand
-      )
-        hand = [side * 0.42, hip + 0.15, 0.05];
-    } else if (['pass', 'bouncePass', 'lobPass'].includes(p.action)) {
-      let phase = clamp(1 - p.actionT / (p.actionDur || 0.38), 0, 1),
-        reach = Math.sin(PI * phase);
-      hand = [
-        side * 0.19,
-        hip + (p.action === 'lobPass' ? 0.64 : p.action === 'bouncePass' ? 0.18 : 0.4),
-        0.31 + 0.35 * reach,
-      ];
-    } else if (p.action === 'block') {
-      hand = [side * 0.24, hip + 1.18, 0.2];
-    } else if (p.action === 'steal') {
-      hand = side === p.hand ? [side * 0.3, hip + 0.35, 0.63] : [side * 0.48, hip + 0.17, 0.15];
-    } else if (p.prev?.stance) {
-      hand = [side * 0.58, hip + 0.24, 0.24];
-    }
-    let dx = hand.map((v, j) => v - sh[j]),
-      d = Math.hypot(...dx);
-    if (d > 0.67) hand = sh.map((v, j) => v + (dx[j] * 0.67) / d);
-    points['hip' + tag] = h;
-    points['knee' + tag] = knee(h, foot, 0.48, 0.47, rotate([0, 0, 1]));
-    points['ankle' + tag] = foot;
-    points['shoulder' + tag] = sh;
-    points['elbow' + tag] = knee(sh, hand, 0.34, 0.34, [side * 0.6, -0.65, -0.25]);
-    points['hand' + tag] = hand;
+  return { points, hip, speed, yaw, rotate, jump, crouch, reach, phase };
+}
+
+/** @param {MotionPlayer} p @param {ReturnType<typeof locomotionPose>} locomotion @param {string} action @param {number} progress @param {boolean} shoot @param {number} i */
+function legPose(p, locomotion, action, progress, shoot, i) {
+  const { hip, jump, crouch, reach, rotate, phase } = locomotion;
+  const side = i ? 1 : -1;
+  const f = p.foot?.[i];
+  /** @type {number[]} */
+  const local = f ? worldToLocal(p, f.x, f.z) : [side * 0.16, 0];
+  let swing = Math.sin(PI * phase);
+  let foot = [local[0], 0.1 + (f?.y || 0), local[1]];
+  if (Object.hasOwn(MOVES, action)) {
+    foot[0] += side * crouch * 0.4;
+    foot[2] += reach * side * swing;
+    foot[1] += 0.11 * Math.abs(reach) * swing;
   }
-  for (let r of ['pelvis', 'chest', 'neck', 'head']) points[r] = rotate(points[r]);
+  if (jump > 0) {
+    foot[0] = side * (action === 'hop' ? 0.3 : 0.18);
+    foot[2] =
+      side *
+      (action === 'reverse' || action === 'reverseDunk'
+        ? -0.31
+        : action === 'finger' || action === 'floater'
+          ? 0.26
+          : shoot
+            ? 0.16
+            : 0.09);
+    foot[1] = 0.1 + Math.sin(PI * progress) * (action === 'tomahawk' ? 0.24 : 0.13);
+  }
+  let h = rotate([side * 0.14, hip, 0]);
+  let leg = foot.map((v, k) => v - h[k]),
+    len = Math.hypot(...leg);
+  if (len > 0.948) {
+    foot = h.map((v, k) => v + (leg[k] * 0.948) / len);
+  }
+  return { hipJoint: h, kneeJoint: knee(h, foot, 0.48, 0.47, rotate([0, 0, 1])), foot };
+}
+
+/** @param {MotionPlayer} p @param {Pick<import('./shared/game/state.js').GameState['ball'], 'x'|'y'|'z'|'owner'>} [ball] */
+function ballAttachment(p, ball) {
+  if (ball?.owner !== p.id) return null;
+  const [x, z] = worldToLocal(p, ball.x, ball.z);
+  return { x, y: ball.y, z, hand: heldBall(p)[0], twoHanded: p.charging || p.action === 'fake' };
+}
+
+/** @param {number[]} hand @param {NonNullable<ReturnType<typeof ballAttachment>>} ball @param {number} side @param {number} hip @param {number} jump */
+function gripHand(hand, ball, side, hip, jump) {
+  const active = ball.hand * side >= 0;
+  if (ball.twoHanded) return [ball.x + side * 0.1, ball.y + 0.05 - jump, ball.z - 0.04];
+  if (active) return [ball.x, Math.max(hip - 0.33, ball.y + 0.13) - jump, ball.z - 0.02];
+  return hand;
+}
+
+/** @param {MotionPlayer} p @param {ReturnType<typeof locomotionPose>} locomotion @param {string} action @param {number} progress @param {boolean} shoot @param {ReturnType<typeof ballAttachment>} attachment @param {number} i */
+function upperBodyPose(p, locomotion, action, progress, shoot, attachment, i) {
+  const { points, hip, jump, rotate, speed } = locomotion;
+  const side = i ? 1 : -1;
+  let sh = rotate([points.chest[0] + side * 0.275, hip + 0.59, points.chest[2]]);
+  let armSwing = Math.sin(p.gait * PI * 2 + i * PI) * Math.min(0.34, speed * 0.08),
+    armBend = clamp(speed / 4, 0, 1);
+  /** @type {number[]} */
+  let hand = [
+    side * (0.29 + 0.045 * armBend),
+    hip + 0.03 + 0.18 * armBend + 0.12 * armBend * Math.max(0, armSwing / 0.34),
+    0.09 + armSwing,
+  ];
+  if (attachment) {
+    hand = gripHand(hand, attachment, side, hip, jump);
+  } else if (shoot) {
+    let a = progress,
+      lift = (1 - a) * 0.74 + 0.34 * Math.sin(PI * a);
+    let dunk = dunkPoses.has(action);
+    let rev = action === 'reverse' || action === 'reverseDunk';
+    let armX = side * (action === 'windmill' ? 0.15 + 0.4 * Math.sin(a * PI * 2) : 0.19);
+    hand = [
+      armX,
+      hip + 0.48 + lift * (dunk ? 0.79 : 0.65),
+      rev ? -0.18 : 0.32 + (action === 'tomahawk' ? -0.45 * Math.cos(a * PI) : 0),
+    ];
+    if (action === 'fadeaway') hand[2] -= 0.25 * Math.sin(a * PI);
+    if (action === 'floater' || action === 'finger') {
+      hand[2] += 0.26;
+      hand[1] -= 0.15;
+    }
+    if (action === 'contactLayup' || action === 'contactDunk') hand[0] += side * 0.12;
+    if (action === 'stepShot') hand[2] -= 0.15;
+    if (
+      ((dunk && action !== 'twoDunk') ||
+        ['reverse', 'finger', 'floater', 'contactLayup'].includes(action)) &&
+      side !== p.hand
+    )
+      hand = [side * 0.42, hip + 0.15, 0.05];
+  } else if (['pass', 'bouncePass', 'lobPass'].includes(action)) {
+    let phase = clamp(1 - p.actionT / (p.actionDur || 0.38), 0, 1),
+      reach = Math.sin(PI * phase);
+    hand = [
+      side * 0.19,
+      hip + (action === 'lobPass' ? 0.64 : action === 'bouncePass' ? 0.18 : 0.4),
+      0.31 + 0.35 * reach,
+    ];
+  } else if (action === 'block') {
+    hand = [side * 0.24, hip + 1.18, 0.2];
+  } else if (action === 'steal') {
+    hand = side === p.hand ? [side * 0.3, hip + 0.35, 0.63] : [side * 0.48, hip + 0.17, 0.15];
+  } else if (p.prev?.stance) {
+    hand = [side * 0.58, hip + 0.24, 0.24];
+  }
+  let dx = hand.map((v, j) => v - sh[j]),
+    d = Math.hypot(...dx);
+  if (d > 0.67) hand = sh.map((v, j) => v + (dx[j] * 0.67) / d);
+  return { shoulder: sh, elbow: knee(sh, hand, 0.34, 0.34, [side * 0.6, -0.65, -0.25]), hand };
+}
+
+// State actions and their timers come from simulation. The renderer never chooses
+// action timing, release or the ball trajectory from a visual resource.
+/** @param {MotionPlayer} p @param {Pick<import('./shared/game/state.js').GameState['ball'], 'x'|'y'|'z'|'owner'>} [ball] */
+export function poseFor(p, ball) {
+  const locomotion = locomotionPose(p);
+  const { points, rotate, jump, yaw } = locomotion;
+  const action = p.action;
+  const progress = clamp(1 - (p.actionT || 0) / (p.actionDur || 0.65), 0, 1);
+  const shoot = shotPoses.has(action);
+  const attachment = ballAttachment(p, ball);
+  for (let i = 0; i < 2; i++) {
+    const tag = i ? 'R' : 'L';
+    const leg = legPose(p, locomotion, action, progress, shoot, i);
+    const arm = upperBodyPose(p, locomotion, action, progress, shoot, attachment, i);
+    points['hip' + tag] = leg.hipJoint;
+    points['knee' + tag] = leg.kneeJoint;
+    points['ankle' + tag] = leg.foot;
+    points['shoulder' + tag] = arm.shoulder;
+    points['elbow' + tag] = arm.elbow;
+    points['hand' + tag] = arm.hand;
+  }
+  for (const joint of ['pelvis', 'chest', 'neck', 'head']) points[joint] = rotate(points[joint]);
   return { points, jump, yaw };
 }

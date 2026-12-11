@@ -1,0 +1,154 @@
+import { WebSocket, WebSocketServer } from 'ws';
+import { acceptsOrigin } from './request-origin.mjs';
+import { LEGACY_PROTOCOL, SUPPORTED_PROTOCOLS, wireErrors } from '../public/shared/protocol.js';
+import { createCommandRouter } from './command-router.mjs';
+
+const maxConnections = 400;
+const maxMessageBytes = 8192;
+const maxBufferedBytes = 256 * 1024;
+const maxMessagesPerSecond = 140;
+
+/**
+ * @typedef {{
+ *   socket: import('node:net').Socket,
+ *   read: number,
+ *   written: number,
+ *   lastPong: number
+ * }} Connection
+ */
+
+/**
+ * @param {Pick<ReturnType<typeof import('./game-service.mjs').createGameService>, 'commands'|'connect'|'disconnect'>} game
+ * @param {Pick<ReturnType<typeof import('./metrics.mjs').createMetrics>, 'received'|'sent'>} metrics
+ */
+export function createWebSocketTransport(
+  game,
+  metrics,
+  { pingEveryMs = 30000, pongTimeoutMs = 90000 } = {},
+) {
+  const server = new WebSocketServer({
+    noServer: true,
+    clientTracking: false,
+    perMessageDeflate: false,
+    handleProtocols: () => false,
+    maxPayload: maxMessageBytes,
+    maxBufferedChunks: 128,
+    maxFragments: 128,
+    closeTimeout: 1000,
+  });
+  const route = createCommandRouter(game.commands);
+  /** @type {Map<WebSocket, Connection>} */
+  const connections = new Map();
+  let closing = false;
+
+  /** @param {Connection} connection */
+  function sample(connection) {
+    const { bytesRead, bytesWritten } = connection.socket;
+    metrics.received(bytesRead - connection.read);
+    metrics.sent(bytesWritten - connection.written);
+    connection.read = bytesRead;
+    connection.written = bytesWritten;
+  }
+
+  const heartbeat = setInterval(() => {
+    const now = performance.now();
+    for (const [client, entry] of connections) {
+      if (client.readyState !== WebSocket.OPEN) continue;
+      if (now - entry.lastPong >= pongTimeoutMs || client.bufferedAmount >= maxBufferedBytes) {
+        client.terminate();
+      } else {
+        client.ping();
+      }
+    }
+  }, pingEveryMs).unref();
+
+  /**
+   * @param {import('node:http').IncomingMessage} req
+   * @param {import('node:stream').Duplex} stream
+   * @param {Buffer} head
+   */
+  function upgrade(req, stream, head) {
+    if (
+      closing ||
+      req.url !== '/ws' ||
+      !acceptsOrigin(req.headers.origin, req.headers.host) ||
+      req.headers['sec-websocket-version'] !== '13' ||
+      connections.size >= maxConnections
+    ) {
+      stream.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      return;
+    }
+
+    const socket = /** @type {import('node:net').Socket} */ (stream);
+    const read = socket.bytesRead - head.byteLength;
+    server.handleUpgrade(req, stream, head, (client) => {
+      const connection = {
+        socket,
+        read,
+        written: socket.bytesWritten,
+        lastPong: performance.now(),
+      };
+      connections.set(client, connection);
+      const available = () => client.readyState === WebSocket.OPEN && !socket.destroyed;
+      const transmit = (/** @type {unknown} */ event) => {
+        if (!available()) return;
+        const data = JSON.stringify(event);
+        if (client.bufferedAmount + Buffer.byteLength(data) > maxBufferedBytes) {
+          client.terminate();
+          return;
+        }
+        client.send(data);
+      };
+      const peer = game.connect(transmit, available);
+      let window = performance.now();
+      let count = 0;
+
+      client.on('pong', () => {
+        connection.lastPong = performance.now();
+      });
+      // ws owns protocol errors and the close handshake. Domain cleanup runs once on close.
+      client.on('error', () => {});
+      client.once('close', () => {
+        sample(connection);
+        connections.delete(client);
+        game.disconnect(peer);
+      });
+      client.on('message', (data, isBinary) => {
+        if (closing || !available()) return;
+        const moment = performance.now();
+        if (moment - window >= 1000) {
+          window = moment;
+          count = 0;
+        }
+        if (++count > maxMessagesPerSecond) {
+          client.close(1008);
+          return;
+        }
+        if (isBinary) {
+          client.close(1003);
+          return;
+        }
+        try {
+          route(peer, JSON.parse(data.toString('utf8')), Date.now());
+        } catch {
+          transmit({ type: 'error', ...wireErrors.invalid });
+        }
+      });
+      transmit({ type: 'hello', protocol: LEGACY_PROTOCOL, versions: SUPPORTED_PROTOCOLS });
+    });
+  }
+
+  return {
+    upgrade,
+    sampleTraffic() {
+      for (const connection of connections.values()) sample(connection);
+    },
+    close() {
+      if (closing) return;
+      closing = true;
+      clearInterval(heartbeat);
+      server.close();
+      for (const client of connections.keys()) client.close(1001);
+    },
+  };
+}

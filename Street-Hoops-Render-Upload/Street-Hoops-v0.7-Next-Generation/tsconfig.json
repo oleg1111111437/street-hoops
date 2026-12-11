@@ -8,6 +8,6 @@
     "module": "NodeNext",
     "types": ["node"]
   },
-  "include": ["**/*.mjs", "**/*.js"],
+  "include": ["**/*.mjs", "**/*.js", "server/ws.d.ts"],
   "exclude": ["node_modules", "dist"]
 }

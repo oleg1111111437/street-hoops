@@ -17,13 +17,17 @@ const freePort = async () => {
   await once(s, 'close');
   return port;
 };
-async function server(dbPath = ':memory:') {
+async function server(dbPath = ':memory:', controlled = false) {
   let port = await freePort(),
-    child = spawn(process.execPath, ['server.mjs'], {
-      cwd: new URL('..', import.meta.url),
-      env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DB_PATH: dbPath },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    child = spawn(
+      process.execPath,
+      [controlled ? 'tests/fixtures/lifecycle-server.mjs' : 'server.mjs'],
+      {
+        cwd: new URL('..', import.meta.url),
+        env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DB_PATH: dbPath },
+        stdio: controlled ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
+      },
+    );
   let url = `http://127.0.0.1:${port}`;
   let ok = false;
   for (let i = 0; i < 70; i++) {
@@ -43,8 +47,9 @@ async function server(dbPath = ':memory:') {
   return { url, child };
 }
 async function client(url) {
-  let ws = new WebSocket(url.replace('http', 'ws') + '/ws'),
-    messages = [];
+  const ws = new WebSocket(url.replace('http', 'ws') + '/ws');
+  /** @type {any[]} */
+  const messages = [];
   ws.addEventListener('message', (e) => messages.push(JSON.parse(e.data)));
   await new Promise((resolve, reject) => {
     ws.addEventListener('open', resolve, { once: true });
@@ -54,7 +59,7 @@ async function client(url) {
     ws,
     messages,
     send: (m) => ws.send(JSON.stringify(m)),
-    wait: async (pred, timeout = 5000) => {
+    wait: async (/** @type {(message: any) => boolean} */ pred, timeout = 5000) => {
       let end = Date.now() + timeout;
       while (Date.now() < end) {
         let idx = messages.findIndex(pred);
@@ -388,7 +393,13 @@ test(
 
     const skins = ['putin', 'sanchez', 'trump', 'macron'];
     for (const [index, id] of skins.entries()) {
-      const profile = await request('buy', { id, price: 1 });
+      const buys = await Promise.all(
+        index === 0
+          ? [request('buy', { id, price: 1 }), request('buy', { id, price: 0, hc: 1_000_000 })]
+          : [request('buy', { id, price: 1 })],
+      );
+      const [profile] = buys;
+      if (buys.length === 2) assert.deepEqual(buys[1], profile);
       assert.equal(profile.hc, 4000 - (index + 1) * 1000);
       assert.equal(profile.purchases[0].id, id);
       assert.equal(profile.purchases[0].price, 1000);
@@ -396,6 +407,32 @@ test(
       assert.equal(profile.style.face, id);
       assert.deepEqual(profile.progress, before.progress);
     }
+
+    const receipts = new DatabaseSync(dbPath);
+    try {
+      assert.equal(
+        receipts
+          .prepare('SELECT count(*) AS n FROM purchase_receipts WHERE player=?')
+          .get(legacy.name)?.n,
+        4,
+      );
+      assert.equal(
+        receipts
+          .prepare(
+            "SELECT sum(delta) AS total FROM currency_ledger WHERE operation='purchase' AND player=?",
+          )
+          .get(legacy.name)?.total,
+        -4000,
+      );
+    } finally {
+      receipts.close();
+    }
+    assert.equal(
+      (
+        await request('upgrade', { key: 'speed', points: 10, attributes: { speed: 99 } }, 400)
+      ).error.includes('Upgrade unavailable'),
+      true,
+    );
 
     const equipped = await request('buy', { id: 'putin' });
     assert.equal(equipped.hc, 0);
@@ -448,3 +485,444 @@ test(
     );
   },
 );
+test('A must search explicitly after B forfeits before C can start a fresh match', async (t) => {
+  const { url, child } = await server();
+  /** @type {Awaited<ReturnType<typeof client>>[]} */
+  const peers = [];
+  t.after(() => {
+    peers.forEach((peer) => peer.close());
+    child.kill();
+  });
+  for (const name of ['abc_alpha', 'abc_bravo', 'abc_charlie']) {
+    const { token } = await register(url, name);
+    const peer = await client(url);
+    peers.push(peer);
+    await auth(peer, token);
+  }
+  const [a, b, c] = peers;
+  a.send({ type: 'ranked' });
+  const first = await a.wait((message) => message.type === 'joined');
+  b.send({ type: 'ranked' });
+  await Promise.all([a, b].map((peer) => peer.wait((message) => message.type === 'start')));
+  b.send({ type: 'leave' });
+  await a.wait((message) => message.type === 'ended');
+  c.send({ type: 'ranked' });
+  const waiting = await c.wait((message) => message.type === 'joined');
+  c.send({ type: 'ping', t: 1 });
+  /** @type {{ type: string, code?: string }[]} */
+  const events = [];
+  await c.wait((message) => {
+    events.push(message);
+    return message.type === 'pong';
+  });
+  assert.notEqual(waiting.code, first.code);
+  assert.ok(
+    !events.some((message) => message.type === 'joined' && message.code === first.code),
+    'C was moved into the closed A/B room before A requested a new match',
+  );
+  assert.ok(!events.some((message) => message.type === 'start'));
+  a.send({ type: 'ranked' });
+  const fresh = await a.wait((message) => message.type === 'joined');
+  assert.notEqual(fresh.code, first.code);
+  await Promise.all([a, c].map((peer) => peer.wait((message) => message.type === 'start')));
+});
+
+/** @typedef {Awaited<ReturnType<typeof client>>} TestPeer */
+/** @typedef {Awaited<ReturnType<typeof server>>['child']} TestServer */
+/** @param {TestServer} child @param {(message: any) => boolean} predicate */
+function serverEvent(child, predicate) {
+  return new Promise((resolve) => {
+    const listener = (/** @type {any} */ message) => {
+      if (!predicate(message)) return;
+      child.off('message', listener);
+      resolve(message);
+    };
+    child.on('message', listener);
+  });
+}
+/** @param {TestServer} child @param {{ type: string, [key: string]: unknown }} message */
+async function control(child, message) {
+  const ack = serverEvent(child, (event) => event.type === 'ack' && event.command === message.type);
+  child.send(message);
+  await ack;
+}
+/** @param {import('node:test').TestContext} t */
+async function lifecycle(t, dbPath = ':memory:') {
+  const { url, child } = await server(dbPath, true);
+  /** @type {TestPeer[]} */
+  const sockets = [];
+  t.after(async () => {
+    sockets.forEach((peer) => peer.close());
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit');
+      child.kill();
+      await exited;
+    }
+  });
+  async function connect(/** @type {string} */ token) {
+    const peer = await client(url);
+    sockets.push(peer);
+    await auth(peer, token);
+    return peer;
+  }
+  async function registerPeer(/** @type {string} */ name) {
+    const { token } = await register(url, name);
+    return { token, peer: await connect(token) };
+  }
+  async function profile(/** @type {string} */ token) {
+    const res = await fetch(url + '/api/profile', {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  }
+  return { url, child, connect, registerPeer, profile };
+}
+/** @param {TestPeer} peer @param {{ code: string, token: string }} ticket */
+function resume(peer, { code, token }) {
+  peer.send({ type: 'resume', code, token });
+}
+/** @param {TestPeer} peer */
+async function throughPong(peer) {
+  /** @type {any[]} */
+  const events = [];
+  peer.send({ type: 'ping', t: 1 });
+  await peer.wait((message) => {
+    if (message.type === 'pong') return true;
+    events.push(message);
+    return false;
+  });
+  return events;
+}
+/** @param {TestPeer} peer */
+async function disconnect(peer) {
+  const closed = once(peer.ws, 'close');
+  peer.close();
+  await closed;
+}
+/** @param {TestPeer[]} peers @param {number} teamSize */
+async function search(peers, teamSize) {
+  peers[0].send({ type: 'ranked', teamSize });
+  const first = await peers[0].wait((m) => m.type === 'joined');
+  for (const peer of peers.slice(1)) peer.send({ type: 'ranked', teamSize });
+  const tickets = await Promise.all([
+    first,
+    ...peers.slice(1).map((peer) => peer.wait((m) => m.type === 'joined' && m.code === first.code)),
+  ]);
+  await Promise.all(peers.map((peer) => peer.wait((m) => m.type === 'start')));
+  await Promise.all(peers.map((peer) => peer.wait((m) => m.type === 'room' && m.running)));
+  return tickets;
+}
+
+test(
+  'queued cancellation is final and an account occupies one slot across connections and modes',
+  { timeout: 10000 },
+  async (t) => {
+    const { child, connect, registerPeer } = await lifecycle(t);
+    const a = await registerPeer('queue_alpha');
+    const b = await registerPeer('queue_bravo');
+    const duplicate = await connect(a.token);
+    a.peer.send({ type: 'ranked' });
+    const cancelled = await a.peer.wait((m) => m.type === 'joined');
+    a.peer.send({ type: 'ranked' });
+    assert.ok(!(await throughPong(a.peer)).some((m) => m.type === 'joined'));
+    duplicate.send({ type: 'ranked', teamSize: 2 });
+    assert.match((await duplicate.wait((m) => m.type === 'error')).message, /already/);
+    duplicate.send({ type: 'solo', kind: 'training', index: 'three' });
+    assert.match((await duplicate.wait((m) => m.type === 'error')).message, /active session/);
+    a.peer.send({ type: 'leave' });
+    await throughPong(a.peer);
+    resume(duplicate, cancelled);
+    assert.match((await duplicate.wait((m) => m.type === 'error')).message, /expired/);
+    const [next] = await search([duplicate, b.peer], 1);
+    assert.notEqual(next.code, cancelled.code);
+    a.peer.send({ type: 'ranked' });
+    assert.match((await a.peer.wait((m) => m.type === 'error')).message, /already/);
+    await disconnect(duplicate);
+    await b.peer.wait((m) => m.type === 'room' && !m.slots[next.id].connected);
+    a.peer.send({ type: 'ranked', teamSize: 2 });
+    assert.match((await a.peer.wait((m) => m.type === 'error')).message, /already/);
+    await control(child, { type: 'advance', ms: 44000 });
+    resume(a.peer, next);
+    await a.peer.wait((m) => m.type === 'joined' && m.code === next.code);
+  },
+);
+
+test(
+  'one 2v2 expiry sweep handles both teams and frees every slot for a new match',
+  { timeout: 14000 },
+  async (t) => {
+    const { child, connect, registerPeer, profile } = await lifecycle(t);
+    const players = [];
+    for (const name of ['expiry_alpha', 'expiry_bravo', 'expiry_charlie', 'expiry_delta']) {
+      players.push(await registerPeer(name));
+    }
+    const peers = players.map(({ peer }) => peer);
+    const tickets = await search(peers, 2);
+    const roster = tickets.map(({ id }, index) => ({ index, id })).sort((a, b) => a.id - b.id);
+    const [a, b, c, d] = roster.map(({ index }) => peers[index]);
+    await Promise.all([disconnect(a), disconnect(b)]);
+    await c.wait((m) => m.type === 'room' && !m.slots[0].connected && !m.slots[1].connected);
+    c.send({ type: 'input', input: { x: 1 }, score: [999, 0] });
+    assert.ok(!(await throughPong(c)).some((m) => m.type === 'state'));
+    await control(child, { type: 'advance', ms: 46000 });
+    const cReward = await c.wait((m) => m.type === 'reward');
+    const dReward = await d.wait((m) => m.type === 'reward');
+    assert.equal(cReward.win, false);
+    assert.equal(dReward.win, true);
+    for (const reward of [cReward, dReward]) {
+      assert.equal(reward.forfeit, true);
+      assert.equal(reward.eligible, false);
+      assert.equal(reward.coins, 0);
+      assert.equal(reward.delta, 0);
+      assert.notEqual(reward.score, '999–0');
+    }
+    await Promise.all([c, d].map((peer) => peer.wait((m) => m.type === 'ended')));
+    const replacement = await Promise.all(players.map((p) => connect(p.token)));
+    for (const { index, id } of roster.slice(0, 2)) {
+      /** @type {{ win: boolean, coins: number }[]} */
+      const history = (await profile(players[index].token)).team.history;
+      assert.equal(history.length, 1);
+      assert.equal(history[0].win, id === 1);
+      assert.equal(history[0].coins, 0);
+      resume(replacement[index], tickets[index]);
+      await replacement[index].wait((m) => m.type === 'joined');
+      assert.equal((await replacement[index].wait((m) => m.type === 'start')).state.phase, 'over');
+      assert.deepEqual((await replacement[index].wait((m) => m.type === 'reward')).id, cReward.id);
+    }
+    await control(child, { type: 'advance', ms: 46000 });
+    resume(replacement[0], tickets[0]);
+    assert.match((await replacement[0].wait((m) => m.type === 'error')).message, /expired/);
+    const [fresh] = await search(replacement, 2);
+    assert.notEqual(fresh.code, tickets[0].code);
+  },
+);
+
+test(
+  'Ranked retries a rollback and a lost committed receipt with the same result ID',
+  { timeout: 14000 },
+  async (t) => {
+    const { child, connect, registerPeer, profile } = await lifecycle(t);
+    const a = await registerPeer('retry_alpha');
+    const b = await registerPeer('retry_bravo');
+    const stranger = await registerPeer('retry_charlie');
+    const [ticket] = await search([a.peer, b.peer], 1);
+    await control(child, { type: 'fault', method: 'settle', stage: 'before-commit' });
+    const before = serverEvent(child, (m) => m.type === 'fault' && m.stage === 'before-commit');
+    b.peer.send({ type: 'leave' });
+    const failed = /** @type {{ id: string }} */ (await before);
+    const state = await a.peer.wait((m) => m.type === 'state' && m.state.phase === 'over');
+    assert.equal(state.state.winner, 0);
+    assert.equal((await profile(a.token)).history.length, 0);
+    assert.equal((await profile(b.token)).history.length, 0);
+    a.peer.send({ type: 'ranked' });
+    assert.match((await a.peer.wait((m) => m.type === 'error')).message, /still being saved/);
+    assert.ok(!(await throughPong(a.peer)).some((m) => m.type === 'reward'));
+    await disconnect(a.peer);
+    resume(stranger.peer, ticket);
+    assert.match((await stranger.peer.wait((m) => m.type === 'error')).message, /expired/);
+    await control(child, { type: 'fault', method: 'settle', stage: 'after-commit' });
+    const after = serverEvent(child, (m) => m.type === 'fault' && m.stage === 'after-commit');
+    await control(child, { type: 'advance', ms: 6000 });
+    assert.equal(/** @type {{ id: string }} */ (await after).id, failed.id);
+    assert.equal((await profile(a.token)).history[0].id, failed.id);
+    const reconnected = await connect(a.token);
+    resume(reconnected, ticket);
+    await reconnected.wait((m) => m.type === 'start' && m.state.phase === 'over');
+    assert.ok(!(await throughPong(reconnected)).some((m) => m.type === 'reward'));
+    await control(child, { type: 'fault', method: 'settle' });
+    await control(child, { type: 'advance', ms: 6000 });
+    const receipt = await reconnected.wait((m) => m.type === 'reward');
+    assert.equal(receipt.id, failed.id);
+    await reconnected.wait((m) => m.type === 'ended');
+    assert.ok(
+      !(await throughPong(reconnected)).some((m) => m.type === 'ended' || m.type === 'reward'),
+    );
+    const replay = await connect(a.token);
+    resume(replay, ticket);
+    await replay.wait((m) => m.type === 'joined');
+    assert.deepEqual(await replay.wait((m) => m.type === 'reward'), receipt);
+    for (const { token } of [a, b]) assert.equal((await profile(token)).history.length, 1);
+  },
+);
+
+test(
+  'Story and Training recover progress after rollback and redeliver the committed receipt',
+  { timeout: 42000 },
+  async (t) => {
+    const { child, url, connect, registerPeer, profile } = await lifecycle(t);
+    for (const kind of /** @type {const} */ (['story', 'training'])) {
+      const { token, peer } = await registerPeer('result_' + kind);
+      const index = kind === 'story' ? 0 : 'three';
+      if (kind === 'story') {
+        const response = await fetch(url + '/api/story/choice', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ index, choice: 'learn' }),
+        });
+        assert.equal(response.status, 200);
+      }
+      await control(child, { type: 'fault', method: 'finishSolo', stage: 'before-commit' });
+      const blocked = serverEvent(child, (m) => m.type === 'fault' && m.stage === 'before-commit');
+      peer.send({ type: 'solo', kind, index });
+      const ticket = await peer.wait((m) => m.type === 'joined');
+      const start = await peer.wait((m) => m.type === 'start');
+      assert.equal(start.solo.kind, kind);
+      let timer;
+      let latest = start.state;
+      const updated = (/** @type {MessageEvent} */ event) => {
+        const message = JSON.parse(event.data);
+        if (message.type === 'state') latest = message.state;
+      };
+      if (kind === 'story') {
+        peer.send({ type: 'skip-intro' });
+        await control(child, { type: 'finish', winner: 0 });
+      } else {
+        peer.ws.addEventListener('message', updated);
+        timer = setInterval(() => {
+          const player = latest.players[0];
+          peer.send({
+            type: 'input',
+            input: {
+              shoot:
+                latest.phase === 'play' &&
+                latest.ball.owner === 0 &&
+                (!player.charging || player.charge < 0.66),
+            },
+            xp: 999999,
+          });
+        }, 30);
+      }
+      try {
+        await peer.wait((m) => m.type === 'state' && m.state.phase === 'over', 30000);
+        await blocked;
+        const before = await profile(token);
+        assert.equal(before.progress.missions.length, 0);
+        assert.equal(before.progress.xp, 0);
+        assert.equal(before.hc, 0);
+        assert.ok(!(await throughPong(peer)).some((m) => m.type === 'solo-result'));
+      } finally {
+        clearInterval(timer);
+        peer.ws.removeEventListener('message', updated);
+      }
+      await disconnect(peer);
+      const reconnected = await connect(token);
+      resume(reconnected, ticket);
+      await reconnected.wait((m) => m.type === 'start' && m.state.phase === 'over');
+      await control(child, { type: 'fault', method: 'finishSolo' });
+      await control(child, { type: 'advance', ms: 6000 });
+      const receipt = await reconnected.wait((m) => m.type === 'solo-result');
+      assert.equal(receipt.passed, true);
+      assert.equal(receipt.xp, kind === 'story' ? 300 : 160);
+      assert.equal(receipt.coins, kind === 'story' ? 150 : 0);
+      const replay = await connect(token);
+      resume(replay, ticket);
+      assert.deepEqual(await replay.wait((m) => m.type === 'solo-result'), receipt);
+      const after = await profile(token);
+      assert.equal(after.progress.missions.length, 1);
+      assert.equal(after.progress.xp, receipt.xp);
+      assert.equal(after.hc, receipt.coins);
+      assert.deepEqual(after.progress.cleared, kind === 'story' ? [0] : []);
+    }
+  },
+);
+
+test(
+  'repeated matches reuse connections without retaining prior queue or match slots',
+  { timeout: 14000 },
+  async (t) => {
+    const { child, registerPeer } = await lifecycle(t);
+    const a = await registerPeer('repeated_alpha');
+    const b = await registerPeer('repeated_bravo');
+    const c = await registerPeer('repeated_charlie');
+    const oldCodes = new Set();
+    for (const [first, second] of [
+      [a, b],
+      [a, c],
+      [b, c],
+      [c, b],
+      [b, a],
+      [c, a],
+    ]) {
+      const [ticket] = await search([first.peer, second.peer], 1);
+      assert.ok(!oldCodes.has(ticket.code));
+      oldCodes.add(ticket.code);
+      second.peer.send({ type: 'leave' });
+      second.peer.send({ type: 'leave' });
+      const receipt = await first.peer.wait((m) => m.type === 'reward');
+      assert.equal(receipt.forfeit, true);
+      assert.equal(receipt.win, true);
+      await first.peer.wait((m) => m.type === 'ended');
+      first.peer.send({ type: 'input', input: { x: 1 }, score: [999, 0] });
+      assert.ok(
+        !(await throughPong(first.peer)).some((m) => ['reward', 'ended', 'state'].includes(m.type)),
+      );
+    }
+    await control(child, { type: 'advance', ms: 46000 });
+    a.peer.send({ type: 'ranked', teamSize: 2 });
+    const queued = await a.peer.wait((m) => m.type === 'joined');
+    assert.ok(!oldCodes.has(queued.code));
+  },
+);
+
+for (const stage of /** @type {const} */ (['before-commit', 'after-commit'])) {
+  test(
+    `Ranked resumes the same saved result across process death ${stage}`,
+    { timeout: 15_000 },
+    async (t) => {
+      const dir = await mkdtemp(join(tmpdir(), 'street-hoops-restart-'));
+      const path = join(dir, 'accounts.sqlite');
+      const before = await lifecycle(t, path);
+      let after;
+      try {
+        const a = await before.registerPeer('restart_alice');
+        const b = await before.registerPeer('restart_bob');
+        const outsider = await before.registerPeer('restart_outsider');
+        const [ticket] = await search([a.peer, b.peer], 1);
+        await control(before.child, { type: 'fault', method: 'settle', stage });
+        const fault = serverEvent(
+          before.child,
+          (event) => event.type === 'fault' && event.stage === stage,
+        );
+        b.peer.send({ type: 'leave' });
+        const { id } = /** @type {{ id: string }} */ (await fault);
+        const exited = once(before.child, 'exit');
+        before.child.kill('SIGKILL');
+        await exited;
+        const snapshot = new DatabaseSync(path, { readOnly: true });
+        try {
+          const row = snapshot.prepare('SELECT receipt FROM settlement_log WHERE id=?').get(id);
+          assert.ok(row);
+          assert.equal(row.receipt === null, stage === 'before-commit');
+        } finally {
+          snapshot.close();
+        }
+
+        after = await lifecycle(t, path);
+        const active = await after.connect(a.token);
+        const unrelated = await after.connect(outsider.token);
+        resume(unrelated, ticket);
+        assert.match((await unrelated.wait((m) => m.type === 'error')).message, /expired/);
+        resume(active, ticket);
+        assert.equal((await active.wait((m) => m.type === 'joined')).code, ticket.code);
+        assert.equal((await active.wait((m) => m.type === 'start')).state.phase, 'over');
+        const receipt = await active.wait((m) => m.type === 'reward');
+        assert.equal(receipt.id, id);
+        assert.equal((await after.profile(a.token)).history[0].id, id);
+        assert.equal((await after.profile(b.token)).history.length, 1);
+        const repeated = await after.connect(a.token);
+        resume(repeated, ticket);
+        assert.deepEqual(await repeated.wait((m) => m.type === 'reward'), receipt);
+      } finally {
+        for (const proc of [before, after]) {
+          if (proc && proc.child.exitCode === null && proc.child.signalCode === null) {
+            const exited = once(proc.child, 'exit');
+            proc.child.kill();
+            await exited;
+          }
+        }
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+  );
+}

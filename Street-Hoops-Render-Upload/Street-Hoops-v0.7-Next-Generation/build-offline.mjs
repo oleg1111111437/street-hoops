@@ -12,9 +12,16 @@ const root = new URL('./', import.meta.url);
 const source = new URL('public/', root);
 const output = new URL(`dist/${mode}/`, root);
 const web = mode === 'web';
-const [html, css, result] = await Promise.all([
+const [html, styles, result] = await Promise.all([
   readFile(new URL('index.html', source), 'utf8'),
-  readFile(new URL('style.css', source), 'utf8'),
+  build({
+    absWorkingDir: fileURLToPath(root),
+    entryPoints: ['public/style.css'],
+    bundle: true,
+    write: false,
+    minify: true,
+    logLevel: 'silent',
+  }),
   build({
     absWorkingDir: fileURLToPath(root),
     tsconfig: fileURLToPath(new URL('tsconfig.json', root)),
@@ -38,6 +45,8 @@ function inline(markup, marker, value) {
   return markup.replace(marker, () => value);
 }
 
+if (styles.outputFiles.length !== 1) throw Error('Expected one browser CSS entry');
+const css = styles.outputFiles[0].text;
 if (result.outputFiles.length !== 1) throw Error('Expected one browser JavaScript entry');
 const script = result.outputFiles[0].text;
 const versioned = inline(

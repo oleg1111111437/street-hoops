@@ -70,10 +70,10 @@ test('ranked attribute modifiers are effective but bounded; build budget cannot 
   assert.ok(q.speed <= 1.0975 + 1e-10);
   assert.ok(Object.values(q).every((v) => v >= 1 && v <= 1.0975 + 1e-10));
 });
-test('separate team Elo, shared HC and XP, duplicate results, no rewards for idle or forfeit; only leaver penalized', () => {
+test('separate team Elo, shared HC and XP, duplicate results, no rewards for idle or forfeit; only leaver penalized', async () => {
   let a = new Accounts(':memory:'),
     n = ['team_aa', 'team_bb', 'team_cc', 'team_dd'];
-  for (let name of n) a.login(name, 'long-passphrase', true);
+  for (let name of n) await a.login(name, 'long-passphrase', true);
   let r = a.settleTeam('team-one', n, 0, [11, 6]);
   assert.deepEqual(
     r.map((x) => x.coins),
@@ -86,7 +86,8 @@ test('separate team Elo, shared HC and XP, duplicate results, no rewards for idl
   assert.equal(r[0].profile.rp, 0);
   assert.equal(r[0].profile.team.rp, 32);
   assert.equal(r[0].profile.progress.xp, 120);
-  assert.deepEqual(a.settleTeam('team-one', n, 0, [11, 0]), r);
+  assert.throws(() => a.settleTeam('team-one', n, 0, [11, 0]), /Conflicting result ID/);
+  assert.deepEqual(a.settleTeam('team-one', n, 0, [11, 6]), r);
   let idle = a.settleTeam('idle', n, 0, [11, 0], { active: [true, true, true, false] });
   assert.ok(idle.every((x) => x.coins === 0));
   let leave = a.settleTeam('leave', n, 1, [4, 3], { forfeit: true, leavers: [0] });
@@ -96,10 +97,10 @@ test('separate team Elo, shared HC and XP, duplicate results, no rewards for idl
   assert.equal(a.leaders(2)[0].rp, 32);
   a.db.close();
 });
-test('server-earned story and drill progress is transactional, bounded and replay-safe', () => {
+test('server-earned story and drill progress is transactional, bounded and replay-safe', async () => {
   let a = new Accounts(':memory:'),
     name = 'story_player';
-  a.login(name, 'long-passphrase', true);
+  await a.login(name, 'long-passphrase', true);
   assert.throws(() => a.chooseStory(name, 1, 'learn'));
   assert.throws(() => a.upgradePlayer(name, 'speed'));
   a.chooseStory(name, 0, 'learn');
@@ -120,7 +121,7 @@ test('server-earned story and drill progress is transactional, bounded and repla
   );
   assert.equal(training.xp, 160);
   assert.deepEqual(
-    a.finishSolo('drill-1', name, 'training', 'three', '5/5', true, {}, 'S'),
+    a.finishSolo('drill-1', name, 'training', 'three', '5/5', true, { made: 5, shots: 5 }, 'S'),
     training,
   );
   assert.equal(a.upgradePlayer(name, 'speed').progress.attributes.speed, 61);

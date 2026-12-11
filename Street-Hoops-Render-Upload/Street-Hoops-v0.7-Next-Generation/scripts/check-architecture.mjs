@@ -7,7 +7,7 @@ import ts from 'typescript';
 const root = fileURLToPath(new URL('../', import.meta.url));
 // These shared modules still live beside the web entry point until their extraction.
 const legacyShared = new Set(
-  ['career', 'competitive', 'motion', 'performance', 'progress', 'simulation'].map(
+  ['competitive', 'motion', 'performance', 'progress', 'simulation'].map(
     (name) => `public/${name}.js`,
   ),
 );
@@ -76,7 +76,10 @@ for (const [file, edges] of graph) {
             errors.push(`${file}: ${owner} cannot import ${dependencyLayer} (${dependency})`);
           }
         }
-      } else if (owner !== 'server' || !isBuiltin(specifier)) {
+      } else if (
+        !(owner === 'server' && isBuiltin(specifier)) &&
+        !(file === 'server/websocket.mjs' && specifier === 'ws')
+      ) {
         errors.push(`${file}: ${owner} cannot import ${specifier}`);
       }
     }

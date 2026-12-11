@@ -1,8 +1,10 @@
+import { DT, TICK_HZ } from './shared/game/config.js';
+
 // Fixed 60 Hz simulation independent from rendering; bounded recovery after stalls.
-export const STEP = 1 / 60;
+export const STEP = DT;
 export function frameBudget(acc, elapsed) {
   let total = Math.max(0, acc) + Math.max(0, Math.min(0.5, elapsed)),
-    ticks = Math.min(30, Math.floor((total + 1e-9) / STEP));
+    ticks = Math.min(TICK_HZ / 2, Math.floor((total + 1e-9) / STEP));
   return { ticks, acc: Math.max(0, total - ticks * STEP), dropped: Math.max(0, elapsed - 0.5) };
 }
 export function renderScale(quality, dpr, width, height, adaptive = 1, software = false) {
