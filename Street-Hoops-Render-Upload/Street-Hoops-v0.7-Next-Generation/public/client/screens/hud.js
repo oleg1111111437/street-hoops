@@ -19,7 +19,7 @@ export function createHudScreen(ctx) {
       .$('notice')
       .classList.toggle(
         'green',
-        ctx.state.event.includes('GREEN') || ctx.state.event.includes('BUCKET'),
+        ctx.state.noticeKind === 'score' || ctx.state.noticeKind === 'perfect',
       );
     ctx.$('stamina').style.width = `${p.stamina}%`;
     ctx.$('staminaText').textContent = String(Math.round(p.stamina));

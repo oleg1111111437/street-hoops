@@ -13,7 +13,8 @@ import { addPlayer } from './player-model.js';
  * The read-only simulation projection accepted by both local and online graphics.
  * Positions use metres, time uses simulation seconds, angles use radians.
  * @typedef {Readonly<Pick<GameState, 'score'|'time'|'tick'|'practice'|'phase'|'possession'>> &
- * {readonly players: readonly import('../motion.js').MotionPlayer[], readonly ball: Readonly<RenderBall>}} RenderState
+ * {readonly players: readonly import('../motion.js').MotionPlayer[], readonly ball: Readonly<RenderBall>,
+ *  readonly events?: readonly GameState['events'][number][], readonly eventSeq?: number}} RenderState
  */
 /** @typedef {import('./quality.js').SceneDetail} SceneDetail */
 /** @typedef {import('./geometry.js').Primitive|import('./geometry.js').SceneShadow} SceneObject */
@@ -24,8 +25,7 @@ import { addPlayer } from './player-model.js';
 /** @typedef {{id: number, x: number, z: number, dir: number, footYaw: number[], pose: ReturnType<typeof poseFor>, palette: CharacterPalette, indicator: {thickness: number, color: string}|null}} ScenePlayer */
 /** @typedef {ReturnType<SceneBuilder['build']>} SceneFrame */
 
-// Both wire versions and local simulation carry monotonic scores. A score advance
-// identifies a visual scoring event even if the snapshot missed the scored phase.
+// Legacy snapshots carry the score but no event stream.
 const scoreTotal = (/** @type {RenderState} */ state) => state.score[0] + state.score[1];
 
 /** @param {number} id @param {Record<string, unknown>|undefined} style */
@@ -64,6 +64,9 @@ function sceneGeometry(objects) {
 export class SceneBuilder {
   court = buildCourt(DEFAULT_THEME);
   score = 0;
+  eventSeq = 0;
+  /** @type {VisualEvent[]} */
+  events = [];
   impulseTime = -10;
 
   /** @param {string} id */
@@ -80,7 +83,27 @@ export class SceneBuilder {
   /** @param {RenderState} state */
   resetEvents(state) {
     this.score = scoreTotal(state);
+    this.eventSeq = state.eventSeq ?? 0;
+    this.events = [];
     this.impulseTime = -10;
+  }
+
+  /** @param {RenderState} state */
+  observeEvents(state) {
+    const { time } = state;
+    const score = scoreTotal(state);
+    if (state.events) {
+      for (const event of state.events) {
+        if (event.type !== 'ShotScored' || event.seq <= this.eventSeq) continue;
+        this.events.push({ type: event.type, id: event.seq, time });
+        this.impulseTime = time;
+      }
+      this.eventSeq = Math.max(this.eventSeq, state.eventSeq ?? 0);
+    } else if (score > this.score) {
+      this.events.push({ type: 'ShotScored', id: score, time });
+      this.impulseTime = time;
+    }
+    this.score = Math.max(this.score, score);
   }
 
   /**
@@ -93,22 +116,15 @@ export class SceneBuilder {
   build(state, local, styles, detail, markers) {
     /** @type {SceneObject[]} */
     const objects = [];
-    /** @type {VisualEvent[]} */
-    const events = [];
+    this.observeEvents(state);
+    const events = this.events;
+    this.events = [];
     const geometry = sceneGeometry(objects);
     const court = this.court;
     const { ball, time } = state;
     const focus = state.players[local] || state.players[0];
     const team = state.players.length === TEAM_GAME_PLAYERS;
     const localTeam = teamOf(local);
-    const score = scoreTotal(state);
-    if (score > this.score) {
-      this.score = score;
-      const event = /** @type {const} */ ({ type: 'ShotScored', id: score, time });
-      events.push(event);
-      this.impulseTime = event.time;
-    }
-
     addEnvironment(geometry, state, court, detail);
     addMarkers(geometry, markers);
     if (!court.neighborhood) addNet(geometry, state, detail, this.impulseTime);

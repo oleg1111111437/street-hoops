@@ -96,7 +96,7 @@ function runReplay(replay, schedule) {
     remainder = acc;
     for (let i = 0; i < ticks && state.tick < replay.ticks; i++) {
       step(state, replay.command(state.tick, state));
-      const { events, eventSeq, ...legacyState } = state;
+      const { events, eventSeq, noticeKind, ...legacyState } = state;
       digest.update(
         JSON.stringify(legacyState, (_key, value) => {
           if (typeof value !== 'number') return value;

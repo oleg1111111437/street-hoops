@@ -1,4 +1,11 @@
-import { decodeCommand, isServerEvent, negotiateProtocol, wireErrors } from '../shared/protocol.js';
+import {
+  CURRENT_PROTOCOL,
+  decodeCommand,
+  isServerEvent,
+  LEGACY_PROTOCOL,
+  negotiateProtocol,
+  wireErrors,
+} from '../shared/protocol.js';
 
 export class ConnectionError extends Error {
   /** @param {string} code @param {string} message */
@@ -35,11 +42,12 @@ export function createTransport(config) {
   /** @type {ReturnType<typeof setTimeout>|undefined} */
   let retry;
   let ready = false;
+  let protocol = LEGACY_PROTOCOL;
   let generation = 0;
 
   /** @param {unknown} message */
   function write(message) {
-    const { command } = decodeCommand(message);
+    const { command } = decodeCommand(message, protocol);
     if (!command || socket?.readyState !== 1) return false;
     socket.send(JSON.stringify(command));
     return true;
@@ -93,6 +101,7 @@ export function createTransport(config) {
         cancelHandshake = null;
         connecting = null;
         ready = true;
+        protocol = version ?? LEGACY_PROTOCOL;
         const credential = token();
         if (credential) send({ type: 'auth', token: credential });
         onReady();
@@ -108,12 +117,29 @@ export function createTransport(config) {
         }
         if (!isServerEvent(event)) return;
         if (ready && version !== null) {
+          if (
+            (event.type === 'start' || event.type === 'state') &&
+            event.state.noticeKind === undefined
+          ) {
+            const text = event.state.event;
+            event.state.noticeKind =
+              text === 'GREEN RELEASE'
+                ? 'perfect'
+                : typeof text === 'string' && text.endsWith('  ·  BUCKET')
+                  ? 'score'
+                  : null;
+          }
           onEvent(event, version);
         } else if (event.type === 'hello' && version === null) {
           version = negotiateProtocol(event);
           if (version === null)
             fail(new ConnectionError(wireErrors.stale.code, wireErrors.stale.message));
-          else if (Array.isArray(event.versions)) write({ type: 'handshake', protocol: version });
+          else if (Array.isArray(event.versions))
+            write({
+              type: 'handshake',
+              protocol: version,
+              inputCursor: version === CURRENT_PROTOCOL,
+            });
           else negotiated();
         } else if (
           event.type === 'handshake-ok' &&

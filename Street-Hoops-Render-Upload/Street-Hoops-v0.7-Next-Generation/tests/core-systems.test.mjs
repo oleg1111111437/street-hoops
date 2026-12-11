@@ -33,6 +33,7 @@ test('score and finish share an ordered event stream, with no second basket afte
     { type: 'ShotScored', player: 2, team: 0, points: 2, tick: 1, seq: 1 },
   ]);
   assert.equal(game.event, '+2  ·  BUCKET');
+  assert.equal(game.noticeKind, 'score');
   step(game);
   assert.deepEqual(game.events, []);
 
@@ -45,6 +46,7 @@ test('score and finish share an ordered event stream, with no second basket afte
     { type: 'MatchFinished', winner: 0, score: [13, 10], tick: game.tick, seq: 4 },
   ]);
   assert.equal(game.event, 'GAME OVER');
+  assert.equal(game.noticeKind, null);
   dropThroughRim(game, 2);
   assert.deepEqual(game.score, [13, 10]);
   assert.deepEqual(game.events, []);
@@ -57,7 +59,7 @@ test('shot-clock stoppage and next possession emit one event each', () => {
   step(game);
   assert.equal(game.ball.owner, -1);
   assert.deepEqual(game.events, [
-    { type: 'PlayStopped', reason: 'SHOT CLOCK VIOLATION', next: 1, seq: 1, tick: 1 },
+    { type: 'PlayStopped', reason: 'shotClock', next: 1, seq: 1, tick: 1 },
   ]);
   for (let i = 0; i < 2 * TICK_HZ && game.ball.owner < 0; i++) step(game);
   assert.equal(game.ball.owner, 1);
@@ -81,11 +83,12 @@ test('normal, bounce and lob use distinct trajectories and can each reach a team
     step(game, [{ pass }]);
     assert.equal(game.ball.owner, -1);
     assert.equal(game.players[0].stats.passes, 1);
+    assert.deepEqual(game.events, [{ type: 'PassReleased', player: 0, seq: 1, tick: 2 }]);
     velocities.push(game.ball.vy);
     for (let i = 0; i < 2 * TICK_HZ && game.ball.owner === -1; i++) step(game);
     assert.equal(game.ball.owner, 2, pass);
     assert.deepEqual(game.events, [
-      { type: 'PossessionChanged', from: 0, to: 2, seq: 1, tick: game.tick },
+      { type: 'PossessionChanged', from: 0, to: 2, seq: 2, tick: game.tick },
     ]);
   }
   assert.ok(velocities[1] < 0 && velocities[0] > 0 && velocities[2] > velocities[0]);

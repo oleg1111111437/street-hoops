@@ -2,12 +2,13 @@ import { TEAM_COUNT } from '../public/shared/game/roster.js';
 import { randomBytes } from 'node:crypto';
 import { createGame, step, blankInput, aiInput, teamOf } from '../public/simulation.js';
 import { DEFAULT_SHOT_CLOCK, DEFAULT_TARGET, DT } from '../public/shared/game/config.js';
+import { finishMatch } from '../public/shared/game/match-rules.js';
 import { buildModifiers } from '../public/progress.js';
 import { tickDrill } from '../public/shared/training.js';
-import { LEGACY_PROTOCOL, wireErrors } from '../public/shared/protocol.js';
+import { CURRENT_PROTOCOL, LEGACY_PROTOCOL, wireErrors } from '../public/shared/protocol.js';
 import { matchEventForWire } from './state-snapshot.mjs';
 import { planSolo } from './solo-service.mjs';
-import { RESULT_REPLAY_WINDOW } from './accounts/settlements.mjs';
+import { createMatchOutcomes } from './match-outcomes.mjs';
 import { matchQueuedPlayers } from './matchmaking-service.mjs';
 
 /** @typedef {ReturnType<typeof import('./account-services.mjs').createAccountServices>} AccountServices */
@@ -50,44 +51,37 @@ export function createGameService({ auth, economy }) {
    * @property {Game} game
    * @property {string} map
    * @property {number} seq
+   * @property {import('../public/shared/game/events.js').GameEvent[]} events
    * @property {number} teamSize
    * @property {boolean} ranked
    * @property {boolean} quick
+   * @property {boolean} [public]
+   * @property {number} [target]
    * @property {Profile['style'][]} styles
    * @property {{ kind: 'story'|'training', index: number|string }} [solo]
    * @property {Drill} [drill]
    * @property {string} [difficulty]
    */
-  /** @typedef {import('./accounts/settlements.mjs').ResultPayload} ResultPayload */
   /**
-   * @typedef {object} Outcome
-   * @property {string} code
-   * @property {'settlement-pending'|'closed'} phase
-   * @property {ResultPayload} payload
-   * @property {string[]} tokens
-   * @property {ReturnType<typeof startMessage>} start
-   * @property {ReturnType<typeof stateMessage>} finalState
-   * @property {number} retryAt
-   * @property {number} delay
-   * @property {number} expires
-   * @property {boolean} journaled
-   * @property {ReturnType<typeof persistResult>|null} receipt
+   * @typedef {Pick<MatchSession, 'code'|'map'|'target'|'public'|'ranked'|'quick'|'teamSize'|'solo'> & {
+   *   slots: (Pick<ReturnType<typeof makeSlot>, 'peer'|'type'|'account'|'style'> & {ready?: boolean} | null)[],
+   *   game?: Game,
+   * }} RoomStatus
    */
+  /** @typedef {import('./match-outcomes.mjs').Outcome} Outcome */
   const /** @type {Map<string, MatchSession>} */
     rooms = new Map(),
     /** @type {Map<string, QueueEntry>} */
     rankedQueue = new Map(),
-    /** @type {Map<string, Outcome>} */
-    pendingResults = new Map(),
-    /** @type {Map<string, Outcome>} */
-    closedResults = new Map(),
     peers = new Set();
+  const outcomes = createMatchOutcomes(economy, (outcome) => {
+    for (const peer of peers) {
+      if (peer.result?.code === outcome.code) deliverResult(peer, outcome);
+    }
+  });
   const keyActions = /** @type {const} */ (['shoot', 'steal', 'block', 'screen', 'pass']);
   const RECONNECT_GRACE = 45000;
   const SESSION_LIMIT = 200;
-  const CLOSED_RESULT_LIMIT = 400;
-  const RETRY_MIN_DELAY = 250;
-  const RETRY_MAX_DELAY = 5000;
   const rankedOptions = {
     map: 'arena',
     target: DEFAULT_TARGET,
@@ -102,8 +96,7 @@ export function createGameService({ auth, economy }) {
         c = Array.from(randomBytes(6), (v) => codes[v % codes.length]).join('');
       } while (
         rooms.has(c) ||
-        pendingResults.has(c) ||
-        closedResults.has(c) ||
+        outcomes.get(c) ||
         [...rankedQueue.values()].some((entry) => entry.code === c)
       );
       return c;
@@ -141,6 +134,7 @@ export function createGameService({ auth, economy }) {
     peers.delete(peer);
     detach(peer);
   }
+  /** @param {MatchSession} r @param {unknown} m */
   function broadcast(r, m) {
     const eventsByProtocol = new Map();
     for (const slot of r.slots) {
@@ -154,6 +148,7 @@ export function createGameService({ auth, economy }) {
       peer.transmit(event, true);
     }
   }
+  /** @param {RoomStatus} r */
   function status(r) {
     return {
       type: 'room',
@@ -179,6 +174,7 @@ export function createGameService({ auth, economy }) {
       solo: r.solo || null,
     };
   }
+  /** @param {MatchSession} r */
   function announce(r) {
     broadcast(r, status(r));
   }
@@ -233,17 +229,6 @@ export function createGameService({ auth, economy }) {
       engaged: r.slots[0].activeTicks >= 120 || passed,
     });
   }
-  /** @param {ResultPayload} result */
-  function persistResult(result) {
-    if (result.kind === 'ranked') {
-      const { id, names, winner, score, forfeit, active, leavers } = result;
-      return result.teamSize === 2
-        ? economy.settleTeam(id, names, winner, score, { forfeit, active, leavers })
-        : economy.settle(id, names, winner, score, { forfeit, active, leavers });
-    }
-    const { id, names, kind, index, summary, passed, stats, grade, engaged } = result;
-    return [economy.finishSolo(id, names[0], kind, index, summary, passed, stats, grade, engaged)];
-  }
   /** @param {Peer} peer @param {Pick<Outcome, 'receipt'|'payload'|'finalState'>} outcome */
   function deliverResult(peer, outcome) {
     const subscription = peer.result;
@@ -254,6 +239,10 @@ export function createGameService({ auth, economy }) {
       const type = payload.kind === 'ranked' ? 'reward' : 'solo-result';
       send(peer, { type, ...receipt[id] });
       if (payload.kind === 'ranked' && payload.forfeit && !payload.leavers.includes(id)) {
+        if (peer.protocol === CURRENT_PROTOCOL && !subscription.stateSent) {
+          send(peer, finalState);
+          subscription.stateSent = true;
+        }
         send(peer, { type: 'ended', reason: 'A player left the match.' });
         return;
       }
@@ -263,70 +252,29 @@ export function createGameService({ auth, economy }) {
       subscription.stateSent = true;
     }
   }
-  /** @param {Outcome} outcome @param {number} now */
-  function attemptSettlement(outcome, now) {
-    try {
-      if (!outcome.journaled) {
-        const { code, tokens, start, finalState } = outcome;
-        economy.stageResult(outcome.payload, { code, tokens, start, finalState });
-        outcome.journaled = true;
-      }
-      outcome.receipt = persistResult(outcome.payload);
-    } catch {
-      if (outcome.delay !== RETRY_MAX_DELAY) {
-        console.error(JSON.stringify({ event: 'settlement-pending' }));
-      }
-      outcome.retryAt = now + outcome.delay;
-      outcome.delay = Math.min(outcome.delay * 2, RETRY_MAX_DELAY);
-      if (outcome.journaled) {
-        for (const peer of peers) {
-          if (peer.result?.code === outcome.code) deliverResult(peer, outcome);
-        }
-      }
-      return;
-    }
-    pendingResults.delete(outcome.code);
-    outcome.phase = 'closed';
-    outcome.expires = now + RESULT_REPLAY_WINDOW;
-    closedResults.set(outcome.code, outcome);
-    if (closedResults.size > CLOSED_RESULT_LIMIT) {
-      const oldest = closedResults.keys().next();
-      if (!oldest.done) closedResults.delete(oldest.value);
-    }
-    for (const peer of peers) {
-      if (peer.result?.code === outcome.code) deliverResult(peer, outcome);
-    }
-  }
   /** @param {MatchSession} r @param {number} winner @param {number[]} leavers */
   function finalize(r, winner, leavers = []) {
     if (r.phase !== 'playing' && r.phase !== 'reconnecting') return;
     r.phase = 'finalizing';
     const payload = r.solo ? soloResult(r, r.solo) : rankedResult(r, winner, leavers);
-    r.game.phase = 'over';
-    r.game.winner = winner;
-    /** @type {Outcome} */
-    const outcome = {
+    const finished = finishMatch(r.game, winner);
+    if (finished) r.events.push(finished);
+    const ticket = {
       code: r.code,
-      phase: 'settlement-pending',
-      payload,
       tokens: r.slots.map((slot) => slot.token),
       start: startMessage(r),
       finalState: stateMessage(r, ++r.seq),
-      delay: RETRY_MIN_DELAY,
-      retryAt: Date.now(),
-      receipt: null,
-      journaled: false,
-      expires: 0,
     };
+    const now = Date.now();
     r.slots.forEach((slot, id) => {
       if (slot.peer && !slot.peer.closed) {
         slot.peer.result = { code: r.code, id, stateSent: false };
       }
     });
-    pendingResults.set(r.code, outcome);
     closeRoom(r);
-    attemptSettlement(outcome, outcome.retryAt);
+    outcomes.submit(payload, ticket, now);
   }
+  /** @param {MatchSession} r */
   function closeRoom(r) {
     r.phase = 'closed';
     rooms.delete(r.code);
@@ -338,21 +286,24 @@ export function createGameService({ auth, economy }) {
     }
     r.slots.length = 0;
   }
+  /** @param {Peer} p */
   function cancelSearch(p) {
     const entry = rankedQueue.get(p.account);
     if (!entry || entry.peer !== p || entry.phase !== 'queued') return;
     entry.phase = 'cancelled';
     rankedQueue.delete(p.account);
   }
+  /** @param {Peer} p */
   function detach(p, explicit = false) {
     cancelSearch(p);
     const r = p.room;
-    if (!r) return;
-    const slot = r.slots[p.id];
+    const id = p.id;
+    if (!r || id === null) return;
+    const slot = r.slots[id];
     if (r.solo) {
       closeRoom(r);
     } else if (explicit) {
-      finalize(r, 1 - teamOf(p.id), [p.id]);
+      finalize(r, 1 - teamOf(id), [id]);
     } else {
       slot.peer = null;
       slot.input = blankInput();
@@ -377,11 +328,19 @@ export function createGameService({ auth, economy }) {
       activeTicks: 0,
       actions: 0,
       lastInput: Date.now(),
+      inputSeq: 0,
     };
   }
-  /** @param {Peer} peer @param {string} code @param {number} id @param {string} connectionToken @param {boolean} quick */
-  function joined(peer, code, id, connectionToken, quick) {
-    send(peer, { type: 'joined', id, token: connectionToken, code, quick });
+  /** @param {Peer} peer @param {string} code @param {number} id @param {string} connectionToken @param {boolean} quick @param {number} [inputSeq] */
+  function joined(peer, code, id, connectionToken, quick, inputSeq) {
+    send(peer, {
+      type: 'joined',
+      id,
+      token: connectionToken,
+      code,
+      quick,
+      ...(peer.protocol === CURRENT_PROTOCOL && inputSeq !== undefined && { inputSeq }),
+    });
   }
   /** @param {QueueEntry} entry */
   function announceSearch(entry) {
@@ -413,6 +372,7 @@ export function createGameService({ auth, economy }) {
     return {
       type: 'state',
       state: r.game,
+      events: r.events,
       seq,
       drill: r.drill || null,
       cursor: { matchId: r.matchId, seq, tick: r.game.tick },
@@ -423,6 +383,7 @@ export function createGameService({ auth, economy }) {
     return {
       type: 'start',
       cursor: { matchId: r.matchId, seq: r.seq, tick: r.game.tick },
+      events: [],
       map: r.map,
       state: r.game,
       styles: r.styles,
@@ -458,6 +419,7 @@ export function createGameService({ auth, economy }) {
       teamSize,
       phase: 'playing',
       seq: 0,
+      events: [],
     };
     for (const entry of entries) entry.phase = 'reserved';
     rooms.set(r.code, r);
@@ -481,12 +443,8 @@ export function createGameService({ auth, economy }) {
       startRanked,
     );
   }
-  /** @param {string} account */
-  function pendingFor(account) {
-    return [...pendingResults.values()].find((outcome) => outcome.payload.names.includes(account));
-  }
   function serverFull() {
-    return rooms.size + rankedQueue.size + pendingResults.size >= SESSION_LIMIT;
+    return rooms.size + rankedQueue.size + outcomes.pendingCount >= SESSION_LIMIT;
   }
   /** @param {Peer} p */
   function otherSession(p) {
@@ -496,6 +454,7 @@ export function createGameService({ auth, economy }) {
       [...rooms.values()].some((r) => r !== p.room && r.slots.some((s) => s.account === p.account))
     );
   }
+  /** @param {Peer} p @param {string} message */
   function error(p, message) {
     send(p, { type: 'error', message });
   }
@@ -545,10 +504,14 @@ export function createGameService({ auth, economy }) {
       error(p, 'Room session expired. Join again.');
       return;
     }
-    const outcome = pendingResults.get(code) ?? closedResults.get(code);
-    if (outcome?.journaled && (outcome.phase === 'settlement-pending' || now <= outcome.expires)) {
+    const outcome = outcomes.get(code);
+    if (
+      outcome &&
+      (outcome.phase === 'settlement-pending' ||
+        (outcome.phase === 'closed' && now <= outcome.expires))
+    ) {
       const id = outcome.payload.names.indexOf(p.account);
-      const pending = pendingFor(p.account);
+      const pending = outcomes.pendingFor(p.account);
       if (
         id >= 0 &&
         outcome.tokens[id] === m.token &&
@@ -562,8 +525,13 @@ export function createGameService({ auth, economy }) {
         return;
       }
     }
-    if (!outcome && !pendingFor(p.account) && !otherSession(p) && typeof m.token === 'string') {
-      const recovered = economy.replayResult(code, p.account, m.token, now - RESULT_REPLAY_WINDOW);
+    if (
+      !outcome &&
+      !outcomes.pendingFor(p.account) &&
+      !otherSession(p) &&
+      typeof m.token === 'string'
+    ) {
+      const recovered = outcomes.replay(code, p.account, m.token, now);
       if (recovered) {
         p.result = { code, id: recovered.id, stateSent: false };
         joined(p, code, recovered.id, m.token, recovered.payload.kind === 'ranked');
@@ -593,7 +561,7 @@ export function createGameService({ auth, economy }) {
     p.id = id;
     if (r.slots.every((/** @type {ReturnType<typeof makeSlot>} */ s) => s.peer))
       r.phase = 'playing';
-    joined(p, r.code, id, slot.token, true);
+    joined(p, r.code, id, slot.token, true, slot.inputSeq);
     send(p, startMessage(r));
     announce(r);
     return;
@@ -617,7 +585,7 @@ export function createGameService({ auth, economy }) {
       error(p, 'This account is already in a ranked room. Reconnect or leave it first.');
       return;
     }
-    if (pendingFor(p.account)) {
+    if (outcomes.pendingFor(p.account)) {
       error(p, 'Your previous result is still being saved. Try again shortly.');
       return;
     }
@@ -670,11 +638,11 @@ export function createGameService({ auth, economy }) {
     }
     const profile = economy.profile(p.account);
     const plan = planSolo(profile, m.kind, m.index);
-    if (!plan.create) {
+    if (plan.error !== undefined) {
       error(p, plan.error);
       return;
     }
-    if (pendingFor(p.account)) {
+    if (outcomes.pendingFor(p.account)) {
       error(p, 'Your previous result is still being saved. Try again shortly.');
       return;
     }
@@ -691,6 +659,7 @@ export function createGameService({ auth, economy }) {
       ranked: false,
       quick: false,
       seq: 0,
+      events: [],
       phase: 'playing',
       matchId: token(),
     };
@@ -715,8 +684,7 @@ export function createGameService({ auth, economy }) {
       s = p.id === null ? undefined : r?.slots[p.id];
     if (!r || !s || s.peer !== p) {
       if (m.type === 'input') return;
-      const outcome =
-        p.result && (closedResults.get(p.result.code) ?? pendingResults.get(p.result.code));
+      const outcome = p.result && outcomes.get(p.result.code);
       if (
         m.type === 'ready' &&
         (outcome?.payload.kind === 'ranked' || rankedQueue.get(p.account)?.peer === p)
@@ -736,6 +704,10 @@ export function createGameService({ auth, economy }) {
       }
       announce(r);
     } else if (m.type === 'input' && (r.phase === 'playing' || r.phase === 'reconnecting')) {
+      if (p.protocol === CURRENT_PROTOCOL) {
+        if (m.matchId !== r.matchId || m.seq <= s.inputSeq) return;
+        s.inputSeq = m.seq;
+      }
       const input = /** @type {ReturnType<typeof blankInput>} */ (m.input);
       if (
         keyActions.some((k) => input[k] && !s.input[k]) ||
@@ -774,9 +746,7 @@ export function createGameService({ auth, economy }) {
       // Preserve the existing roster-order tie break when one sweep expires both teams.
       if (expired.length) finalize(r, 1 - teamOf(expired[0]), expired);
     }
-    for (const [code, outcome] of closedResults) {
-      if (outcome.expires < now) closedResults.delete(code);
-    }
+    outcomes.sweep(now);
   }
   /** @param {(now: number) => void} expireAuthRate @param {(ms: number) => void} observeTick */
   function startLoop(expireAuthRate, observeTick) {
@@ -801,9 +771,7 @@ export function createGameService({ auth, economy }) {
           console.error(JSON.stringify({ event: 'matchmaking-error' }));
         }
       }
-      for (const outcome of pendingResults.values()) {
-        if (outcome.retryAt <= wall) attemptSettlement(outcome, wall);
-      }
+      outcomes.retry(wall);
       acc = Math.min(0.15, acc + (now - last) / 1000);
       last = now;
       while (acc >= DT) {
@@ -831,11 +799,12 @@ export function createGameService({ auth, economy }) {
             for (let i = 1; i < r.game.players.length; i++)
               inputs.push(r.game.practice ? blankInput() : aiInput(r.game, i, r.difficulty));
           step(r.game, inputs);
+          if (r.game.events.length) r.events.push(...r.game.events);
           if (r.solo && r.drill) {
             tickDrill(r.drill, r.game);
             if (r.drill.done) {
-              r.game.phase = 'over';
-              r.game.winner = r.drill.passed ? 0 : 1;
+              finalize(r, r.drill.passed ? 0 : 1);
+              continue;
             }
           }
           if (r.game.phase === 'over') {
@@ -846,7 +815,9 @@ export function createGameService({ auth, economy }) {
             }
             if (r.game.winner !== null) finalize(r, r.game.winner);
           } else if (++r.seq % 3 === 0) {
-            broadcast(r, stateMessage(r, r.seq));
+            const snapshot = stateMessage(r, r.seq);
+            r.events = [];
+            broadcast(r, snapshot);
           }
         }
         observeTick(performance.now() - tickStartedAt);
@@ -869,12 +840,11 @@ export function createGameService({ auth, economy }) {
     counts: () => ({
       rooms: rooms.size,
       queued: rankedQueue.size,
-      pending: pendingResults.size,
+      pending: outcomes.pendingCount,
       wsConnections: peers.size,
     }),
     flushSettlements() {
-      const now = Date.now();
-      for (const outcome of pendingResults.values()) attemptSettlement(outcome, now);
+      outcomes.flush(Date.now());
     },
     revokeConnections,
     startLoop,

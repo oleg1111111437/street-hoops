@@ -8,8 +8,43 @@ import { createNavigation } from '../public/client/navigation.js';
 import { createMatchSession } from '../public/client/match.js';
 import { createRankedQueue } from '../public/client/ranked.js';
 import { createSnapshotView } from '../public/client/snapshot-view.js';
+import { createStorage } from '../public/client/storage.js';
 import { createTransport } from '../public/client/transport.js';
+import { emit } from '../public/shared/game/events.js';
 import { blankInput, createGame, step } from '../public/simulation.js';
+
+test('client storage works when accessing browser storage throws', () => {
+  const storage = createStorage(() => {
+    throw new DOMException('Storage denied', 'SecurityError');
+  });
+  assert.equal(storage.getItem('sh-settings'), null);
+  storage.setItem('sh-settings', '{"quality":"low"}');
+  assert.equal(storage.getItem('sh-settings'), '{"quality":"low"}');
+  storage.removeItem('sh-settings');
+  assert.equal(storage.getItem('sh-settings'), null);
+});
+
+test('client storage persists values and retains them if browser writes become unavailable', () => {
+  const values = new Map([['sh-settings', 'original']]);
+  let available = true;
+  const storage = createStorage(() => ({
+    getItem: (key) => values.get(key) ?? null,
+    setItem(key, value) {
+      if (!available) throw new DOMException('Storage denied', 'SecurityError');
+      values.set(key, value);
+    },
+    removeItem: (key) => values.delete(key),
+  }));
+  assert.equal(storage.getItem('sh-settings'), 'original');
+  storage.setItem('sh-appearance', 'saved');
+  assert.equal(values.get('sh-appearance'), 'saved');
+  available = false;
+  storage.setItem('sh-settings', 'temporary');
+  assert.equal(storage.getItem('sh-settings'), 'temporary');
+  assert.equal(values.get('sh-settings'), 'original');
+  storage.removeItem('sh-appearance');
+  assert.equal(storage.getItem('sh-appearance'), null);
+});
 
 test('an expired profile restore does not override an explicit login', async (t) => {
   const values = new Map([['sh-account-token', 'previous']]);
@@ -74,6 +109,12 @@ test('match starts once, only accepts newer snapshots, and refreshes the same ma
   assert.equal(match.start(first, 3), 'ignore');
   match.joined({ id: 0, token: 'abc', code: 'TEST' });
   assert.equal(match.start(first, 3), 'start');
+  assert.deepEqual(match.inputCommand(blankInput()), {
+    type: 'input',
+    input: blankInput(),
+    matchId,
+    seq: 1,
+  });
   assert.equal(match.start(first, 3), 'ignore');
   assert.equal(match.accepts({ ...first, seq: 3, tick: 4, state: { ...state, tick: 4 } }, 3), true);
   assert.equal(
@@ -85,7 +126,10 @@ test('match starts once, only accepts newer snapshots, and refreshes the same ma
     match.start({ ...first, seq: 4, tick: 5, state: { ...state, tick: 5 } }, 3),
     'refresh',
   );
+  match.joined({ id: 0, token: 'abc', code: 'TEST', inputSeq: 6 });
+  assert.equal(match.inputCommand(blankInput()).seq, 7);
   match.clear();
+  assert.deepEqual(match.inputCommand(blankInput()), { type: 'input', input: blankInput() });
   assert.equal(
     match.accepts({ ...first, seq: 5, tick: 6, state: { ...state, tick: 6 } }, 3),
     false,
@@ -140,7 +184,7 @@ test('snapshot smoothing never mutates the source and snaps at a possession boun
 });
 
 test('audio emits a score once from structured totals, independently of notice text', () => {
-  const state = createGame({ seed: 33 });
+  const { events, eventSeq, ...state } = createGame({ seed: 33 });
   /** @type {string[]} */
   const sounds = [];
   const audio = createAudioCues((sound) => sounds.push(sound));
@@ -154,6 +198,24 @@ test('audio emits a score once from structured totals, independently of notice t
   audio.observe(state);
   audio.observe(structuredClone(state));
   assert.deepEqual(sounds, ['score']);
+});
+
+test('audio consumes each current game event once and resets at an authoritative snapshot', () => {
+  const state = createGame();
+  state.ball.owner = -1;
+  const sounds = /** @type {string[]} */ ([]);
+  const audio = createAudioCues((sound) => sounds.push(sound));
+  audio.reset(state);
+  emit(state, { type: 'ShotReleased', player: 0, perfect: true });
+  emit(state, { type: 'ShotScored', player: 0, team: 0, points: 2 });
+  audio.observe(state);
+  audio.observe(structuredClone(state));
+  assert.deepEqual(sounds, ['green', 'score']);
+  const resumed = structuredClone(state);
+  emit(resumed, { type: 'ShotScored', player: 0, team: 0, points: 3 });
+  audio.reset(resumed);
+  audio.observe(resumed);
+  assert.deepEqual(sounds, ['green', 'score']);
 });
 
 /** @param {{handshakeMs?: number, url?: string|null}} [config] */
@@ -200,7 +262,7 @@ test('transport negotiates v3, authenticates once, and ignores old-socket messag
   socket.onmessage?.(
     new MessageEvent('message', { data: '{"type":"hello","protocol":3,"versions":[3,2]}' }),
   );
-  assert.deepEqual(commands, [{ type: 'handshake', protocol: 3 }]);
+  assert.deepEqual(commands, [{ type: 'handshake', protocol: 3, inputCursor: true }]);
   assert.equal(transport.send({ type: 'ping', t: 10 }), false);
   assert.equal(commands.length, 1);
   socket.onmessage?.(new MessageEvent('message', { data: '{"type":"handshake-ok","protocol":3}' }));
@@ -208,6 +270,9 @@ test('transport negotiates v3, authenticates once, and ignores old-socket messag
   assert.deepEqual(commands[1], { type: 'auth', token: '12'.repeat(32) });
   assert.equal(transport.send({ type: 'ping', t: 11 }), true);
   assert.deepEqual(commands[2], { type: 'ping', t: 11 });
+  const command = { type: 'input', input: blankInput(), matchId: 'aa'.repeat(24), seq: 1 };
+  assert.equal(transport.send(command), true);
+  assert.deepEqual(commands[3], command);
   socket.onmessage?.(
     new MessageEvent('message', { data: '{"type":"authenticated","name":"player"}' }),
   );

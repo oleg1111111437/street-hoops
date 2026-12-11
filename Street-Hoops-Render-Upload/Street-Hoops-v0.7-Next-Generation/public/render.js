@@ -74,6 +74,11 @@ export class Renderer {
     this.scene.resetEvents(state);
   }
 
+  /** @param {Parameters<SceneBuilder['observeEvents']>[0]} state */
+  observeEvents(state) {
+    this.scene.observeEvents(state);
+  }
+
   /** @param {Parameters<SceneBuilder['build']>[0]} state @param {readonly Record<string, unknown>[]} [styles] */
   render(state, local = 0, styles = []) {
     if (!this.backend) return;

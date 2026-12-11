@@ -3,6 +3,7 @@ import { CHAPTERS } from '../../shared/content/chapters.js';
 import { courtThemeId } from '../../graphics/court-themes.js';
 import { esc, runScreenAction } from './ui.js';
 import { DRILLS, drillMarkers } from '../../shared/training.js';
+import { DEFAULT_TARGET } from '../../shared/game/config.js';
 
 /** @param {import('./types.js').SoloContext} ctx */
 export function createSoloScreen(ctx) {
@@ -25,7 +26,7 @@ export function createSoloScreen(ctx) {
       g = ctx.account.progress;
     const active = ctx.showModal(
       'story',
-      `<div class="eyebrow">CHAPTER 0${index + 1} / ${c.name.toUpperCase()}</div><h2>${esc(c.name)}</h2><div class="story-scene"><span>COURT: ${ctx.THEMES[courtThemeId(c.map)].name.toUpperCase()}</span><p>${esc(c.intro)}</p></div><p><strong>${esc(c.coach)}:</strong> “Make every possession count.”</p><p>First to 11 · ${c.teamSize === 2 ? 'You and AI teammate Sol versus two AI rivals' : 'You versus ' + esc(c.rival)}. Your approach changes possession rules: patient play alternates after baskets; challenge play rewards the scoring team with the ball.</p>${g.cleared.includes(index) ? '<button id="replayStory" class="primary">REPLAY MATCH</button>' : c.choices.map(([id, text]) => `<button class="mode" data-choice="${id}">${esc(text)}</button>`).join('')}<button id="storyBack" class="ghost">← CHAPTERS</button>`,
+      `<div class="eyebrow">CHAPTER 0${index + 1} / ${c.name.toUpperCase()}</div><h2>${esc(c.name)}</h2><div class="story-scene"><span>COURT: ${ctx.THEMES[courtThemeId(c.map)].name.toUpperCase()}</span><p>${esc(c.intro)}</p></div><p><strong>${esc(c.coach)}:</strong> “Make every possession count.”</p><p>First to ${DEFAULT_TARGET} · ${c.teamSize === 2 ? 'You and AI teammate Sol versus two AI rivals' : 'You versus ' + esc(c.rival)}. Your approach changes possession rules: patient play alternates after baskets; challenge play rewards the scoring team with the ball.</p>${g.cleared.includes(index) ? '<button id="replayStory" class="primary">REPLAY MATCH</button>' : c.choices.map(([id, text]) => `<button class="mode" data-choice="${id}">${esc(text)}</button>`).join('')}<button id="storyBack" class="ghost">← CHAPTERS</button>`,
     );
     ctx.$('storyBack').onclick = showStory;
     const replay = document.getElementById('replayStory');
@@ -87,7 +88,7 @@ export function createSoloScreen(ctx) {
     el.hidden = false;
     if (ctx.soloCurrent.kind === 'story') {
       title.textContent = CHAPTERS[ctx.soloCurrent.index].name;
-      detail.textContent = 'WIN THE MATCH · FIRST TO 11';
+      detail.textContent = `WIN THE MATCH · FIRST TO ${ctx.state.target}`;
       return;
     }
     const r = ctx.soloDrill;

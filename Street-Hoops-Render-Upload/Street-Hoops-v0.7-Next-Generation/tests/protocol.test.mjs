@@ -61,9 +61,25 @@ test('protocol rejection has no side effect through the command router', () => {
   assert.deepEqual(events, [{ type: 'error', ...wireErrors.stale }]);
   assert.deepEqual(calls, []);
 
+  const oldCurrent = { ...a, protocol: 2 };
+  router(oldCurrent, { type: 'handshake', protocol: 3 }, 0);
+  assert.deepEqual(events.at(-1), { type: 'error', ...wireErrors.stale });
+  assert.equal(oldCurrent.protocol, 0);
+
   const legacy = { ...a, protocol: 2 };
   router(legacy, { type: 'ranked', target: 200 }, 2);
   assert.deepEqual(calls, [{ type: 'ranked', teamSize: 1, partner: '' }]);
+});
+
+test('only current input commands carry a valid match cursor', () => {
+  const command = { type: 'input', input: { x: 1 }, matchId: 'ab'.repeat(24), seq: 2 };
+  const decoded = decodeCommand(command, 3).command;
+  assert.equal(decoded?.matchId, command.matchId);
+  assert.equal(decoded?.seq, command.seq);
+  for (const seq of [undefined, -1, 0, 0.5, Number.MAX_SAFE_INTEGER + 1])
+    assert.equal(decodeCommand({ ...command, seq }, 3).error, wireErrors.invalid);
+  assert.equal(decodeCommand({ ...command, matchId: undefined }, 3).error, wireErrors.invalid);
+  assert.equal(decodeCommand(command, 2).command?.matchId, undefined);
 });
 
 test('new clients prefer version 3 and can use legacy version 2', () => {

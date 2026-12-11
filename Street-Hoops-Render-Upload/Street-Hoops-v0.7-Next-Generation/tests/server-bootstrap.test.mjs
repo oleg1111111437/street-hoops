@@ -114,7 +114,11 @@ test(
     await once(current, 'message', { signal: AbortSignal.timeout(2000) });
     const handshake = once(current, 'message', { signal: AbortSignal.timeout(2000) });
     current.send(
-      JSON.stringify({ type: 'handshake', protocol: healthBody.release.protocolVersion }),
+      JSON.stringify({
+        type: 'handshake',
+        protocol: healthBody.release.protocolVersion,
+        inputCursor: true,
+      }),
     );
     assert.deepEqual(JSON.parse((await handshake)[0].data), { type: 'handshake-ok', protocol: 3 });
     current.close();

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { blankInput, createGame, step } from '../public/simulation.js';
 import { COURT, TICK_HZ } from '../public/shared/game/config.js';
+import { emit } from '../public/shared/game/events.js';
 import { CourtCamera } from '../public/graphics/camera.js';
 import { faceResource } from '../public/graphics/characters.js';
 import { C } from '../public/graphics/geometry.js';
@@ -134,6 +135,19 @@ test('score effect consumes a numeric snapshot advance once without notice text'
   assert.deepEqual(frame(64).events, []);
   builder.resetEvents(createGame());
   assert.equal(frame(80).events.length, 1);
+});
+
+test('typed score events survive until drawing and are consumed once', () => {
+  const builder = new SceneBuilder();
+  const state = createGame();
+  builder.resetEvents(state);
+  emit(state, { type: 'ShotScored', player: 0, team: 0, points: 2 });
+  builder.observeEvents(state);
+  state.events.length = 0;
+  assert.deepEqual(builder.build(state, 0, [], full, []).events, [
+    { type: 'ShotScored', id: 1, time: 0 },
+  ]);
+  assert.deepEqual(builder.build(state, 0, [], full, []).events, []);
 });
 
 for (const teamSize of [1, 2]) {

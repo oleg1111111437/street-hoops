@@ -1,4 +1,4 @@
-import { teamOf } from './game/roster.js';
+import { TEAM_ROSTERS, teamOf } from './game/roster.js';
 import { division } from '../competitive.js';
 
 /** @typedef {{ rp: number, peak: number, rewardPeak?: number, wins: number, losses: number, streak: number }} Rating */
@@ -38,24 +38,25 @@ function challenge(prior, date, win, target) {
 export function calculateRankedEconomy(match) {
   const { mode, players, winner, forfeit, active, leavers, repeated, day, week } = match;
   const teamMode = mode === 2;
-  const sideRp = [0, 1].map((side) =>
+  const sideRp = TEAM_ROSTERS.map(([captain, teammate]) =>
     teamMode
-      ? (players[side].rating.rp + players[side + 2].rating.rp) / 2
-      : players[side].rating.rp,
+      ? (players[captain].rating.rp + players[teammate].rating.rp) / 2
+      : players[captain].rating.rp,
   );
   const expected = 1 / (1 + 10 ** ((sideRp[1 - winner] - sideRp[winner]) / 400));
-  const soloDelta = ratingDelta(players[winner].rating, expected);
+  const soloDelta = ratingDelta(players[TEAM_ROSTERS[winner][0]].rating, expected);
+  const bothCaptainsActive = TEAM_ROSTERS.every(([captain]) => active[captain]);
   const allActive = active.every(Boolean);
   const eligible = !repeated && !forfeit && allActive;
 
   return players.map(({ rating: before, daily, weekly }, index) => {
-    const win = index % 2 === winner;
+    const win = teamOf(index) === winner;
     const rating = { ...before };
     let coins = 0;
     /** @type {string[]} */
     const bonuses = [];
     // The solo ladder counts inactive losses and active forfeits. Team forfeits penalize only leavers.
-    const rated = teamMode ? eligible : !repeated && (!win || (active[0] && active[1]));
+    const rated = teamMode ? eligible : !repeated && (!win || bothCaptainsActive);
     if (rated) {
       const delta = teamMode ? ratingDelta(before, expected) : soloDelta;
       rating.rp = Math.max(0, rating.rp + (win ? delta : -delta));
@@ -69,7 +70,7 @@ export function calculateRankedEconomy(match) {
     }
 
     const rewardPeak = before.rewardPeak ?? 0;
-    const getsCoins = teamMode ? eligible : !repeated && !forfeit && active[0] && active[1];
+    const getsCoins = teamMode ? eligible : !repeated && !forfeit && bothCaptainsActive;
     if (getsCoins) {
       coins = win ? 100 : 25;
       if (win && [3, 5].includes(rating.streak)) {

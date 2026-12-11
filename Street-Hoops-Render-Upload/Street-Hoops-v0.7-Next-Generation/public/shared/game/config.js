@@ -18,6 +18,7 @@ export const COURT = {
 export const GRAVITY = 9.81;
 export const MAX_TEAM_SIZE = 2;
 export const DEFAULT_TARGET = 11;
+export const MATCH_TARGETS = Object.freeze([DEFAULT_TARGET, 21]);
 export const DEFAULT_SHOT_CLOCK = 24;
 export const MAX_SHOT_CHARGE = 1.3;
 export const IDEAL_RELEASE = 0.72;

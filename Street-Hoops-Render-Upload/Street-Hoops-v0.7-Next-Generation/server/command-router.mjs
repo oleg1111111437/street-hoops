@@ -1,4 +1,9 @@
-import { decodeCommand, SUPPORTED_PROTOCOLS, wireErrors } from '../public/shared/protocol.js';
+import {
+  CURRENT_PROTOCOL,
+  decodeCommand,
+  SUPPORTED_PROTOCOLS,
+  wireErrors,
+} from '../public/shared/protocol.js';
 
 /** @template Peer @typedef {(peer: Peer, command: any, now: number) => void} Handler */
 /**
@@ -28,7 +33,7 @@ export function createCommandRouter(handlers) {
   /** @param {Peer} peer @param {unknown} value @param {number} now */
   return (peer, value, now) => {
     if (peer.protocol === 0) return;
-    const { command, error } = decodeCommand(value);
+    const { command, error } = decodeCommand(value, peer.protocol);
     if (!command) {
       peer.transmit({ type: 'error', ...error });
       return;
@@ -36,7 +41,10 @@ export function createCommandRouter(handlers) {
     if (command.type === 'handshake') {
       if (started.has(peer)) {
         peer.transmit({ type: 'error', ...wireErrors.invalid });
-      } else if (!SUPPORTED_PROTOCOLS.includes(command.protocol)) {
+      } else if (
+        !SUPPORTED_PROTOCOLS.includes(command.protocol) ||
+        (command.protocol === CURRENT_PROTOCOL && command.inputCursor !== true)
+      ) {
         peer.protocol = 0;
         peer.transmit({ type: 'error', ...wireErrors.stale });
       } else {

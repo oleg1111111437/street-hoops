@@ -15,6 +15,7 @@ const stateFields = [
   'event',
   'eventT',
   'eventId',
+  'noticeKind',
   'feedback',
   'possession',
 ];
@@ -62,10 +63,11 @@ function project(source, fields) {
   return result;
 }
 
-/** @param {ReturnType<typeof import('../public/simulation.js').createGame>} state */
-export function projectState(state) {
+/** @param {ReturnType<typeof import('../public/simulation.js').createGame>} state @param {readonly import('../public/shared/game/events.js').GameEvent[]} [events] */
+export function projectState(state, events) {
   return {
     ...project(state, stateFields),
+    ...(events && { events, eventSeq: state.eventSeq }),
     players: state.players.map((player) => ({
       ...project(player, playerFields),
       ...(player.charging ? { shotWindow: shotWindow(state, player) } : {}),
@@ -79,10 +81,10 @@ export function projectState(state) {
 /** @param {any} message @param {number} version */
 export function matchEventForWire(message, version) {
   if (message.type !== 'state' && message.type !== 'start') return message;
-  const { cursor, ...event } = message;
+  const { cursor, events: batch, ...event } = message;
   if (version !== CURRENT_PROTOCOL) {
-    const { events, eventSeq, ...state } = event.state;
+    const { events, eventSeq, noticeKind, ...state } = event.state;
     return { ...event, state };
   }
-  return { ...event, ...cursor, state: projectState(event.state) };
+  return { ...event, ...cursor, state: projectState(event.state, batch) };
 }

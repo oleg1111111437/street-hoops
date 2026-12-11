@@ -102,11 +102,12 @@ test(
     t.after(() => current.close());
     const legacy = await client(url);
     t.after(() => legacy.close());
-    current.send({ type: 'handshake', protocol: 3 });
+    current.send({ type: 'handshake', protocol: 3, inputCursor: true });
     await current.wait((message) => message.type === 'handshake-ok');
     await Promise.all([auth(current, accounts[0].token), auth(legacy, accounts[1].token)]);
     current.send({ type: 'ranked' });
     legacy.send({ type: 'ranked' });
+    const joined = await current.wait((message) => message.type === 'joined');
     const start = await current.wait((message) => message.type === 'start');
     const legacyStart = await legacy.wait((message) => message.type === 'start');
     assert.ok(start.matchId);
@@ -124,6 +125,42 @@ test(
       assert.equal(typeof priorFormat.state.rng, 'number');
       assert.deepEqual(snapshot.state.players[0].foot, priorFormat.state.players[0].foot);
     }
+    current.send({ type: 'input', matchId: start.matchId, seq: 2, input: { x: 1 } });
+    current.send({ type: 'input', matchId: start.matchId, seq: 1, input: { x: 0 } });
+    current.send({ type: 'ping', t: 1 });
+    await current.wait((message) => message.type === 'pong');
+    current.close();
+    await legacy.wait(
+      (message) => message.type === 'room' && message.slots[joined.id]?.connected === false,
+    );
+    const resumed = await client(url);
+    t.after(() => resumed.close());
+    resumed.send({ type: 'handshake', protocol: 3, inputCursor: true });
+    await resumed.wait((message) => message.type === 'handshake-ok');
+    await auth(resumed, accounts[0].token);
+    resumed.send({ type: 'resume', code: joined.code, token: joined.token });
+    const restored = await resumed.wait((message) => message.type === 'joined');
+    assert.equal(restored.inputSeq, 2);
+    await resumed.wait((message) => message.type === 'start');
+    legacy.send({ type: 'leave' });
+    const final = await resumed.wait(
+      (message) => message.type === 'state' && message.state.phase === 'over',
+    );
+    assert.deepEqual(
+      final.state.events.filter(
+        (/** @type {import('../public/shared/game/events.js').GameEvent} */ event) =>
+          event.type === 'MatchFinished',
+      ),
+      [
+        {
+          type: 'MatchFinished',
+          winner: joined.id,
+          score: final.state.score,
+          seq: final.state.eventSeq,
+          tick: final.tick,
+        },
+      ],
+    );
   },
 );
 
@@ -733,6 +770,48 @@ test(
     assert.match((await replacement[0].wait((m) => m.type === 'error')).message, /expired/);
     const [fresh] = await search(replacement, 2);
     assert.notEqual(fresh.code, tickets[0].code);
+  },
+);
+
+test(
+  'Ranked confirms a result only after the first successful journal write',
+  { timeout: 14000 },
+  async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'street-hoops-journal-'));
+    const dbPath = join(dir, 'journal.sqlite');
+    const { child, registerPeer, profile } = await lifecycle(t, dbPath);
+    const db = new DatabaseSync(dbPath);
+    t.after(async () => {
+      db.close();
+      await rm(dir, { recursive: true, force: true });
+    });
+    db.exec(`
+      PRAGMA busy_timeout = 1000;
+      CREATE TRIGGER reject_initial_result BEFORE INSERT ON settlement_log
+      BEGIN SELECT RAISE(FAIL, 'test journal failure'); END;
+    `);
+    const a = await registerPeer('journal_alpha');
+    const b = await registerPeer('journal_bravo');
+    await search([a.peer, b.peer], 1);
+    b.peer.send({ type: 'leave' });
+    await throughPong(b.peer);
+    assert.ok(
+      !(await throughPong(a.peer)).some(
+        (m) => m.type === 'reward' || (m.type === 'state' && m.state.phase === 'over'),
+      ),
+    );
+    assert.equal(db.prepare('SELECT count(*) AS total FROM settlement_log').get()?.total, 0);
+    assert.equal((await profile(a.token)).history.length, 0);
+    assert.equal((await profile(b.token)).history.length, 0);
+
+    db.exec('DROP TRIGGER reject_initial_result');
+    await control(child, { type: 'advance', ms: 6000 });
+    const receipt = await a.peer.wait((m) => m.type === 'reward');
+    const rows = db.prepare('SELECT id, receipt FROM settlement_log').all();
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].id, receipt.id);
+    assert.ok(rows[0].receipt);
+    for (const { token } of [a, b]) assert.equal((await profile(token)).history.length, 1);
   },
 );
 

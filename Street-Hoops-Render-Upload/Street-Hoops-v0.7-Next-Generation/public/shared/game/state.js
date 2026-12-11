@@ -1,4 +1,10 @@
-import { DEFAULT_TARGET, DEFAULT_SHOT_CLOCK, MAX_TEAM_SIZE, TYPES } from './config.js';
+import {
+  DEFAULT_TARGET,
+  DEFAULT_SHOT_CLOCK,
+  MATCH_TARGETS,
+  MAX_TEAM_SIZE,
+  TYPES,
+} from './config.js';
 import { blankInput } from './command.js';
 import { TEAM_COUNT, TEAM_GAME_PLAYERS } from './roster.js';
 import { resetPossession } from './possession.js';
@@ -55,7 +61,7 @@ export function createGame(opts = {}) {
     tick: 0,
     time: 0,
     score: [0, 0],
-    target: opts.target === 21 ? 21 : DEFAULT_TARGET,
+    target: MATCH_TARGETS.find((target) => target === opts.target) ?? DEFAULT_TARGET,
     winByTwo: opts.winByTwo !== false,
     makeItTakeIt: opts.makeItTakeIt !== false,
     clockMax: Math.max(8, Math.min(30, Number(opts.clock) || DEFAULT_SHOT_CLOCK)),
@@ -84,6 +90,7 @@ export function createGame(opts = {}) {
     pause: 0,
     winner: null,
     event: 'CHECK BALL',
+    noticeKind: null,
     eventT: 2,
     eventId: 1,
     feedback: null,

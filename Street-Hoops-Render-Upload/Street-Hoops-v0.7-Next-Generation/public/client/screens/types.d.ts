@@ -15,15 +15,7 @@ type ProfileView = View & {
   readonly account: Profile | null;
   content: HTMLElement;
 };
-export type Settings = {
-  quality: string;
-  adaptive: boolean;
-  diagnostics: boolean;
-  reducedMotion: boolean;
-  volume: number;
-  winByTwo: boolean;
-  keys: Record<string, string>;
-};
+export type Settings = import('../settings.js').Settings;
 export type OnlineContext = View & {
   rankedSize: number;
   startQuickplay: (size?: number) => Promise<void>;

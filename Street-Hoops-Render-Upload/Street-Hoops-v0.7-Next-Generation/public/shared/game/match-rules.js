@@ -1,14 +1,14 @@
 import { clamp } from './config.js';
-import { emit, say } from './events.js';
+import { emit, PLAY_STOP_NOTICES, say } from './events.js';
 import { resetPossession } from './possession.js';
 import { otherTeam, sameTeam, teamOf } from './roster.js';
 
-/** @param {import('./state.js').GameState} s @param {number} who @param {string} msg */
-export function check(s, who, msg) {
+/** @param {import('./state.js').GameState} s @param {number} who @param {import('./events.js').PlayStopReason} reason */
+export function check(s, who, reason) {
   if (s.practice) who = 0;
   else if (
     !sameTeam(who, s.possession) &&
-    ['OUT OF BOUNDS', 'SHOT CLOCK VIOLATION'].includes(msg) &&
+    (reason === 'outOfBounds' || reason === 'shotClock') &&
     s.ball.owner >= 0
   )
     s.players[s.possession].stats.turnovers++;
@@ -20,8 +20,16 @@ export function check(s, who, msg) {
     p.charging = false;
     p.charge = 0;
   });
-  emit(s, { type: 'PlayStopped', reason: msg, next: who });
-  say(s, msg, 1.4);
+  emit(s, { type: 'PlayStopped', reason, next: who });
+  say(s, PLAY_STOP_NOTICES[reason], 1.4);
+}
+
+/** @param {import('./state.js').GameState} s @param {number} winner */
+export function finishMatch(s, winner) {
+  if (s.phase === 'over') return;
+  s.phase = 'over';
+  s.winner = winner;
+  return emit(s, { type: 'MatchFinished', winner, score: [...s.score] });
 }
 
 /** @param {import('./state.js').GameState} s */
@@ -44,15 +52,13 @@ export function score(s) {
   if (b.points === 3) s.players[i].stats.threes++;
   s.players[i].takeover = clamp(s.players[i].takeover + 18, 0, 100);
   emit(s, { type: 'ShotScored', player: i, team: teamOf(i), points: b.points });
-  say(s, `+${b.points}  ·  BUCKET`, 1.8);
+  say(s, `+${b.points}  ·  BUCKET`, 1.8, 'score');
   if (
     !s.practice &&
     s.score[teamOf(i)] >= s.target &&
     (!s.winByTwo || s.score[teamOf(i)] - s.score[otherTeam(i)] >= 2)
   ) {
-    s.phase = 'over';
-    s.winner = teamOf(i);
-    emit(s, { type: 'MatchFinished', winner: s.winner, score: [...s.score] });
+    finishMatch(s, teamOf(i));
     say(s, 'GAME OVER', 20);
     return;
   }
@@ -86,7 +92,7 @@ export function advanceClock(s, dt) {
     if (s.clock <= 0) {
       s.clock = 0;
       if (!(s.ball.owner < 0 && s.ball.shooter >= 0 && s.ball.age < 2.1 && !s.ball.scored)) {
-        check(s, otherTeam(s.possession), 'SHOT CLOCK VIOLATION');
+        check(s, otherTeam(s.possession), 'shotClock');
         return false;
       }
     }
@@ -97,5 +103,5 @@ export function advanceClock(s, dt) {
 /** @param {import('./state.js').GameState} s @param {number} dt */
 export function advanceScorePause(s, dt) {
   s.pause -= dt;
-  if (s.pause <= 0) check(s, s.next ?? s.possession, 'CHECK BALL');
+  if (s.pause <= 0) check(s, s.next ?? s.possession, 'checkBall');
 }

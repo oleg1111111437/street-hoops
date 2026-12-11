@@ -120,7 +120,7 @@ function updateBallSub(s, dt) {
   }
   if (s.phase !== 'play') return;
   if (Math.abs(b.x) > COURT.x + 0.4 || b.z < COURT.minZ - 0.4 || b.z > COURT.maxZ + 0.4) {
-    check(s, b.shooter >= 0 ? otherTeam(b.shooter) : otherTeam(s.possession), 'OUT OF BOUNDS');
+    check(s, b.shooter >= 0 ? otherTeam(b.shooter) : otherTeam(s.possession), 'outOfBounds');
     return;
   }
   if (b.passFrom != null && b.age > 0.12 && b.y < 2.65) {
@@ -160,6 +160,6 @@ function updateBallSub(s, dt) {
       )
       .sort((a, c) => dist(a, b) - dist(c, b));
     if (candidates.length) acquire(s, candidates[0], true);
-    else if (s.practice && b.age > 3) check(s, 0, 'NEXT SHOT');
+    else if (s.practice && b.age > 3) check(s, 0, 'nextShot');
   }
 }

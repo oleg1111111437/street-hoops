@@ -12,7 +12,8 @@ import { createRankedQueue } from './ranked.js';
 import { createMatchSession } from './match.js';
 import { createTransport } from './transport.js';
 import { createAccount } from './account.js';
-import { TICK_HZ } from '../shared/game/config.js';
+import { createStorage } from './storage.js';
+import { DEFAULT_SHOT_CLOCK, MATCH_TARGETS, TICK_HZ } from '../shared/game/config.js';
 import { DRILLS, drillMarkers } from '../shared/training.js';
 import { courtThemeId } from '../graphics/court-themes.js';
 import { buildModifiers } from '../progress.js';
@@ -25,6 +26,8 @@ import { normalizeInput } from './input.js';
 import { createLocalRuntime } from './local-runtime.js';
 import { createSnapshotView } from './snapshot-view.js';
 import { createAudioCues } from './audio-cues.js';
+import { createAudioOutput } from './audio-output.js';
+import { loadSettings, saveSettings } from './settings.js';
 import { element as $, field, messageOf } from './screens/ui.js';
 let canvas = /** @type {HTMLCanvasElement} */ ($('court'));
 for (const [select, entries] of /** @type {const} */ ([
@@ -33,6 +36,14 @@ for (const [select, entries] of /** @type {const} */ ([
 ])) {
   $(select).replaceChildren(...entries.map(([id, { name }]) => new Option(name, id)));
 }
+$('target').replaceChildren(
+  ...MATCH_TARGETS.map((target) => new Option(`First to ${target}`, String(target))),
+);
+$('clock').replaceChildren(
+  ...[DEFAULT_SHOT_CLOCK, 16, 12].map(
+    (seconds) => new Option(`${seconds} seconds`, String(seconds)),
+  ),
+);
 const menu = $('menu'),
   hud = $('hud'),
   modal = $('modal'),
@@ -55,52 +66,8 @@ try {
   canvas = replacement;
   renderer = makeRenderer(canvas, true);
 }
-/** @type {import('./screens/types.js').Settings} */
-let settings = {
-  quality: 'high',
-  adaptive: true,
-  diagnostics: false,
-  reducedMotion: false,
-  volume: 0.45,
-  winByTwo: true,
-  keys: {
-    up: 'KeyW',
-    down: 'KeyS',
-    left: 'KeyA',
-    right: 'KeyD',
-    sprint: 'ShiftLeft',
-    walk: 'AltLeft',
-    double: 'Digit1',
-    inout: 'Digit2',
-    shamgod: 'Digit3',
-    snatch: 'Digit4',
-    halfspin: 'Digit5',
-    jab: 'Digit6',
-    drive: 'Digit7',
-    sizeup: 'Digit8',
-    escape: 'Digit9',
-    shoot: 'Space',
-    cross: 'KeyQ',
-    spin: 'KeyE',
-    step: 'KeyR',
-    behind: 'KeyZ',
-    legs: 'KeyX',
-    hesitate: 'KeyV',
-    fake: 'KeyH',
-    boost: 'KeyT',
-    steal: 'KeyF',
-    block: 'KeyG',
-    stance: 'KeyC',
-    pass: 'KeyB',
-    bouncePass: 'KeyN',
-    lobPass: 'KeyM',
-    screen: 'KeyY',
-  },
-};
-try {
-  let saved = JSON.parse(localStorage.getItem('sh-settings') || 'null');
-  if (saved) settings = { ...settings, ...saved, keys: { ...settings.keys, ...saved.keys } };
-} catch {}
+const storage = createStorage();
+const settings = loadSettings(storage);
 renderer.quality = settings.quality;
 renderer.adaptiveScale = 1;
 let mode = 'menu';
@@ -123,8 +90,7 @@ function claimResult() {
 /** @type {ReturnType<typeof setTimeout>|undefined} */
 let toastTimer;
 const navigation = createNavigation();
-/** @type {AudioContext|null} */
-let audio = null;
+const { enable: enableAudio, play: sound } = createAudioOutput(() => settings.volume);
 /** @type {number|null} */
 let drag = null;
 let frameCount = 0;
@@ -166,7 +132,7 @@ let lastHud = 0,
   slowWindows = 0,
   fastWindows = 0;
 try {
-  localAppearance = appearance(JSON.parse(localStorage.getItem('sh-appearance') || '{}'));
+  localAppearance = appearance(JSON.parse(storage.getItem('sh-appearance') || '{}'));
 } catch {}
 style[0] = localAppearance;
 function opts() {
@@ -229,39 +195,6 @@ function hideModal() {
   }
   modal.hidden = true;
   keys.clear();
-}
-/** @param {'green'|'score'|'bounce'|'steal'} type */
-function sound(type) {
-  if (!settings.volume || !audio || audio.state !== 'running') return;
-  let t = audio.currentTime,
-    osc = audio.createOscillator(),
-    gain = audio.createGain();
-  osc.connect(gain);
-  gain.connect(audio.destination);
-  /** @type {[number, number, number, number, OscillatorType]} */
-  const p =
-    type === 'bounce'
-      ? [95, 42, 0.075, 0.22, 'sine']
-      : type === 'green'
-        ? [880, 1320, 0.18, 0.11, 'sine']
-        : type === 'score'
-          ? [560, 820, 0.2, 0.13, 'triangle']
-          : type === 'steal'
-            ? [160, 70, 0.12, 0.1, 'triangle']
-            : [340, 180, 0.09, 0.08, 'sine'];
-  osc.type = p[4];
-  osc.frequency.setValueAtTime(p[0], t);
-  osc.frequency.exponentialRampToValueAtTime(p[1], t + p[2]);
-  gain.gain.setValueAtTime(Math.max(0.001, p[3] * settings.volume), t);
-  gain.gain.exponentialRampToValueAtTime(0.001, t + p[2]);
-  osc.start(t);
-  osc.stop(t + p[2] + 0.01);
-}
-function enableAudio() {
-  try {
-    audio ??= new (window.AudioContext || Reflect.get(window, 'webkitAudioContext'))();
-    audio.resume().catch(() => {});
-  } catch {}
 }
 /** @param {string} k */
 function setMap(k) {
@@ -382,7 +315,7 @@ const transport = createTransport({
   onEvent: onMessage,
 });
 const { connect, send } = transport;
-const identity = createAccount({ offline, storage: localStorage, onChange: updateHome });
+const identity = createAccount({ offline, storage, onChange: updateHome });
 const { api, restore: restoreAccount, update: updateAccount } = identity;
 
 async function signOut() {
@@ -428,7 +361,7 @@ function onMessage(m, protocol) {
   }
   if (m.type === 'joined') {
     if (queue.current || soloPending || match.session) {
-      match.joined({ id: m.id, code: m.code, token: m.token });
+      match.joined({ id: m.id, code: m.code, token: m.token, inputSeq: m.inputSeq });
       reconnecting = false;
     }
     return;
@@ -453,6 +386,8 @@ function onMessage(m, protocol) {
     if (transition === 'ignore') return;
     if (transition === 'refresh') {
       state = m.state;
+      audioCues.reset(state);
+      renderer.resetEvents(state);
       $('net').textContent = 'ONLINE';
       return;
     }
@@ -468,14 +403,14 @@ function onMessage(m, protocol) {
     rankedMatch = !!m.ranked;
     rankedReward = null;
     rankedSize = m.teamSize || 1;
-    for (let i = 0; i < 4; i++) style[i] = m.styles?.[i] || {};
+    for (let i = 0; i < TEAM_GAME_PLAYERS; i++) style[i] = m.styles?.[i] || {};
     renderer.markers = [];
     if (soloCurrent?.kind === 'training') renderer.markers = drillMarkers(soloCurrent.index);
     $('matchTitle').textContent = soloCurrent
       ? soloCurrent.kind === 'story'
         ? 'STORY / ' + CHAPTERS[soloCurrent.index].name.toUpperCase()
         : DRILLS[soloCurrent.index].name.toUpperCase()
-      : `RANKED ${rankedSize}V${rankedSize} / FIRST TO 11`;
+      : `RANKED ${rankedSize}V${rankedSize} / FIRST TO ${state.target}`;
     return;
   }
   if (m.type === 'solo-result') {
@@ -497,12 +432,14 @@ function onMessage(m, protocol) {
     if (!match.accepts(m, protocol)) return;
     state = m.state;
     audioCues.observe(state);
+    renderer.observeEvents(state);
     if (m.drill) soloDrill = m.drill;
     if (mode === 'online' && match.session && state.phase === 'over') hudScreen.showResults();
     return;
   }
   if (m.type === 'ended') {
     if (mode === 'online' && rankedMatch && rankedReward?.forfeit) {
+      if (state.phase === 'over' && resultShown) return;
       state.phase = 'over';
       state.winner = rankedReward.win ? teamOf(local) : 1 - teamOf(local);
       resultShown = false;
@@ -602,9 +539,7 @@ async function startQuickplay(size = rankedSize) {
 }
 
 function persist() {
-  try {
-    localStorage.setItem('sh-settings', JSON.stringify(settings));
-  } catch {}
+  saveSettings(storage, settings);
 }
 
 /** @type {string|null} */
@@ -921,7 +856,7 @@ function advanceFrame(now, raw) {
   } else if (mode === 'online') {
     if (now - lastInputSent > 1000 / 30) {
       lastInputSent = now;
-      send({ type: 'input', input: input() });
+      send(match.inputCommand(input()));
     }
   } else if (modal.hidden) {
     diag.dropped += localRuntime.advance(
@@ -932,6 +867,7 @@ function advanceFrame(now, raw) {
       () => {
         if (labTicks > 0) labTicks--;
         audioCues.observe(state);
+        renderer.observeEvents(state);
       },
     );
   } else localRuntime.reset();
@@ -1117,7 +1053,7 @@ function updateHome() {
 async function saveAppearance(a) {
   localAppearance = appearance(a);
   try {
-    localStorage.setItem('sh-appearance', JSON.stringify(localAppearance));
+    storage.setItem('sh-appearance', JSON.stringify(localAppearance));
   } catch {}
   if (identity.profile) await identity.update('appearance', localAppearance);
   updateHome();

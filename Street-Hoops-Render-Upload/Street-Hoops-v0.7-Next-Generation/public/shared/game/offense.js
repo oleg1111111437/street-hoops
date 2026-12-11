@@ -11,7 +11,7 @@ import {
   clamp,
   dist,
 } from './config.js';
-import { say } from './events.js';
+import { emit, say } from './events.js';
 import { random } from './state.js';
 import { opponent, sameTeam } from './roster.js';
 
@@ -156,7 +156,13 @@ function shot(s, p) {
     id: s.tick,
   };
   s.feedback = feedback;
-  say(s, perfect ? 'GREEN RELEASE' : `${feedback.label}  ·  ${feedback.contest}% CONTEST`, 1.3);
+  emit(s, { type: 'ShotReleased', player: p.id, perfect });
+  say(
+    s,
+    perfect ? 'GREEN RELEASE' : `${feedback.label}  ·  ${feedback.contest}% CONTEST`,
+    1.3,
+    perfect ? 'perfect' : null,
+  );
   p.charge = 0;
   p.charging = false;
 }
@@ -189,6 +195,7 @@ function passBall(s, p, kind) {
   p.actionT = p.actionDur = 0.38;
   p.cool = 0.28;
   p.stats.passes++;
+  emit(s, { type: 'PassReleased', player: p.id });
   say(s, kind === 'lob' ? 'LOB PASS' : kind === 'bounce' ? 'BOUNCE PASS' : 'PASS', 0.7);
   return true;
 }

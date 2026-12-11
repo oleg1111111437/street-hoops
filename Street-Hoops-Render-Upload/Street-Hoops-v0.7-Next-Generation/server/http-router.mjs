@@ -73,7 +73,7 @@ export function createHttpRouter({
       const method = req.method;
       const route = url.pathname;
       const token = String(req.headers.authorization || '').replace(/^Bearer /, '');
-      const name = auth.accountFor(token);
+      let name = auth.accountFor(token);
       if (route === '/api/leaderboard' && method === 'GET') {
         json(res, 200, { leaders: economy.leaders(url.searchParams.get('mode') === '2' ? 2 : 1) });
         return;
@@ -108,7 +108,13 @@ export function createHttpRouter({
         return;
       }
       if (method === 'POST') {
-        let b = await body(req);
+        const b = await body(req);
+        // Reading the body can outlive the session's validity.
+        name = auth.accountFor(token);
+        if (!name) {
+          json(res, 401, { error: 'Sign in first' });
+          return;
+        }
         if (route === '/api/upgrade') {
           json(res, 200, economy.upgradePlayer(name, b.key));
           return;

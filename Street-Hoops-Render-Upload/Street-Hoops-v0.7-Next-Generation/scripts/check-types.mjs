@@ -50,8 +50,18 @@ if (process.argv.includes('--list')) {
     const key = keyFor(diagnostic);
     return !key || (baseline[key] = (baseline[key] ?? 0) - 1) < 0;
   });
+  const obsolete = Object.values(baseline).reduce(
+    (count, remaining) => count + Math.max(0, remaining),
+    0,
+  );
   if (added.length) {
     console.error(ts.formatDiagnostics(added, format));
+    process.exitCode = 1;
+  }
+  if (obsolete) {
+    console.error(
+      `${obsolete} obsolete TypeScript baseline entries. Compare against scripts/check-types.mjs --list and remove obsolete entries.`,
+    );
     process.exitCode = 1;
   }
   console.log(

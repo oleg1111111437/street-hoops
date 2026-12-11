@@ -1,6 +1,6 @@
 import type { PlayerCommand } from './command.js';
 import type { Archetype } from './config.js';
-import type { GameEvent } from './events.js';
+import type { GameEvent, NoticeKind } from './events.js';
 
 export type Modifiers = Partial<
   Record<
@@ -149,6 +149,7 @@ export interface GameState {
   next?: number;
   winner: number | null;
   event: string;
+  noticeKind: NoticeKind;
   eventT: number;
   eventId: number;
   eventSeq: number;

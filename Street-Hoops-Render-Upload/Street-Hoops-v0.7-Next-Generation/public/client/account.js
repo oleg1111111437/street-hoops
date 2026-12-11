@@ -3,7 +3,7 @@ import { ConnectionError } from './transport.js';
 
 const storageKey = 'sh-account-token';
 
-/** @param {{offline: boolean, storage: Storage, onChange: () => void}} config */
+/** @param {{offline: boolean, storage: import('./storage.js').ClientStorage, onChange: () => void}} config */
 export function createAccount({ offline, storage, onChange }) {
   let token = '';
   /** @type {Record<string, any>|null} */

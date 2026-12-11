@@ -1,5 +1,6 @@
 import { MOVES } from '../motion.js';
 import { cleanInput } from '../simulation.js';
+import { PLAY_STOP_NOTICES } from './game/events.js';
 
 export const LEGACY_PROTOCOL = 2;
 export const CURRENT_PROTOCOL = 3;
@@ -17,7 +18,6 @@ export function negotiateProtocol(greeting) {
 
 const actions = ['sprint', 'walk', 'shoot', 'stance', 'steal', 'block', 'boost', 'screen'];
 const passes = ['', 'normal', 'bounce', 'lob'];
-const removedCommands = new Set(['create', 'matchmake', 'quickplay', 'join']);
 
 export const wireErrors = Object.freeze({
   invalid: { code: 'INVALID_COMMAND', message: 'Invalid message.' },
@@ -35,6 +35,11 @@ function record(value) {
 /** @param {unknown} value @returns {value is number} */
 function finite(value) {
   return typeof value === 'number' && Number.isFinite(value);
+}
+
+/** @param {unknown} value @returns {value is string} */
+function validMatchId(value) {
+  return typeof value === 'string' && /^[a-f0-9]{48}$/.test(value);
 }
 
 /** @param {unknown} value */
@@ -56,14 +61,20 @@ function validInput(value) {
   );
 }
 
-/** @param {unknown} value */
-export function decodeCommand(value) {
+/** @param {unknown} value @param {number} protocol */
+export function decodeCommand(value, protocol = LEGACY_PROTOCOL) {
   if (!record(value) || typeof value.type !== 'string') return { error: wireErrors.invalid };
   const { type } = value;
   switch (type) {
     case 'handshake':
       return Number.isSafeInteger(value.protocol) && value.protocol > 0
-        ? { command: { type, protocol: value.protocol } }
+        ? {
+            command: {
+              type,
+              protocol: value.protocol,
+              ...(value.inputCursor === true && { inputCursor: true }),
+            },
+          }
         : { error: wireErrors.invalid };
     case 'auth':
       return typeof value.token === 'string' && /^[a-f0-9]{64}$/.test(value.token)
@@ -87,10 +98,14 @@ export function decodeCommand(value) {
         (value.kind === 'training' && typeof value.index === 'string' && value.index.length <= 64)
         ? { command: { type, kind: value.kind, index: value.index } }
         : { error: wireErrors.invalid };
-    case 'input':
-      return validInput(value.input)
-        ? { command: { type, input: cleanInput(value.input) } }
-        : { error: wireErrors.invalid };
+    case 'input': {
+      if (!validInput(value.input)) return { error: wireErrors.invalid };
+      const input = cleanInput(value.input);
+      if (protocol === LEGACY_PROTOCOL) return { command: { type, input } };
+      if (!validMatchId(value.matchId) || !Number.isSafeInteger(value.seq) || value.seq <= 0)
+        return { error: wireErrors.invalid };
+      return { command: { type, input, matchId: value.matchId, seq: value.seq } };
+    }
     case 'ping':
       return finite(value.t) && value.t >= 0
         ? { command: { type, t: value.t } }
@@ -98,9 +113,13 @@ export function decodeCommand(value) {
     case 'ready':
     case 'skip-intro':
     case 'leave':
+    case 'create':
+    case 'matchmake':
+    case 'quickplay':
+    case 'join':
       return { command: { type } };
     default:
-      return removedCommands.has(type) ? { command: { type } } : { error: wireErrors.unknown };
+      return { error: wireErrors.unknown };
   }
 }
 
@@ -118,7 +137,9 @@ export function isServerEvent(value) {
       return (
         typeof value.code === 'string' &&
         typeof value.token === 'string' &&
-        Number.isInteger(value.id)
+        Number.isInteger(value.id) &&
+        (value.inputSeq === undefined ||
+          (Number.isSafeInteger(value.inputSeq) && value.inputSeq >= 0))
       );
     case 'room':
       return Array.isArray(value.slots) && typeof value.running === 'boolean';
@@ -146,18 +167,79 @@ export function isServerEvent(value) {
 }
 
 /** @typedef {{matchId: string, seq: number, tick: number}} SnapshotCursor */
+/** @param {Record<string, any>} event */
+function validGameEvent(event) {
+  switch (event.type) {
+    case 'ShotReleased':
+      return Number.isInteger(event.player) && typeof event.perfect === 'boolean';
+    case 'ShotScored':
+      return (
+        Number.isInteger(event.player) &&
+        Number.isInteger(event.team) &&
+        [2, 3].includes(event.points)
+      );
+    case 'PassReleased':
+    case 'BallStolen':
+    case 'ShotBlocked':
+      return Number.isInteger(event.player);
+    case 'PossessionChanged':
+      return Number.isInteger(event.from) && Number.isInteger(event.to);
+    case 'PlayStopped':
+      return (
+        typeof event.reason === 'string' &&
+        Object.hasOwn(PLAY_STOP_NOTICES, event.reason) &&
+        Number.isInteger(event.next)
+      );
+    case 'MatchFinished':
+      return (
+        Number.isInteger(event.winner) &&
+        Array.isArray(event.score) &&
+        event.score.length === 2 &&
+        event.score.every(Number.isInteger)
+      );
+    default:
+      return false;
+  }
+}
+
+/** @param {unknown} state @param {number} tick */
+function validEventBatch(state, tick) {
+  if (!record(state)) return false;
+  if (state.events === undefined && state.eventSeq === undefined) return true;
+  if (!Number.isSafeInteger(state.eventSeq) || state.eventSeq < 0 || !Array.isArray(state.events))
+    return false;
+  let seen = 0;
+  let previousTick = 0;
+  for (const event of state.events) {
+    if (
+      !record(event) ||
+      !Number.isSafeInteger(event.seq) ||
+      event.seq <= seen ||
+      event.seq > state.eventSeq ||
+      !Number.isSafeInteger(event.tick) ||
+      event.tick < previousTick ||
+      event.tick > tick ||
+      !validGameEvent(event)
+    )
+      return false;
+    seen = event.seq;
+    previousTick = event.tick;
+  }
+  return true;
+}
+
 /** @param {unknown} value @returns {SnapshotCursor | null} */
 export function readSnapshotCursor(value) {
   if (
     !record(value) ||
     !['start', 'state'].includes(value.type) ||
-    typeof value.matchId !== 'string' ||
-    !/^[a-f0-9]{48}$/.test(value.matchId) ||
+    !validMatchId(value.matchId) ||
     !Number.isSafeInteger(value.seq) ||
     value.seq < 0 ||
     !Number.isSafeInteger(value.tick) ||
     value.tick < 0 ||
-    value.state?.tick !== value.tick
+    value.state?.tick !== value.tick ||
+    !validEventBatch(value.state, value.tick)
   )
     return null;
   return { matchId: value.matchId, seq: value.seq, tick: value.tick };

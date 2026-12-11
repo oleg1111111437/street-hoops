@@ -1,6 +1,6 @@
 import { worldToLocal } from '../../motion.js';
 import { TYPES, clamp, dist } from './config.js';
-import { say } from './events.js';
+import { emit, say } from './events.js';
 import { acquire } from './possession.js';
 import { sameTeam } from './roster.js';
 import { random } from './state.js';
@@ -38,6 +38,7 @@ export function defend(s, p, opp, input) {
       acquire(s, p);
       opp.stats.turnovers++;
       p.stats.steals++;
+      emit(s, { type: 'BallStolen', player: p.id });
       p.takeover = clamp(p.takeover + 11, 0, 100);
       say(s, 'STEAL');
     } else p.stun = 0.3 / (p.career?.iq || 1);
@@ -70,6 +71,7 @@ export function defend(s, p, opp, input) {
     b.vy = -2.4;
     b.shooter = -1;
     p.stats.blocks++;
+    emit(s, { type: 'ShotBlocked', player: p.id });
     p.takeover = clamp(p.takeover + 13, 0, 100);
     say(s, 'BLOCKED');
   }

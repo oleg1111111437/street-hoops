@@ -9,13 +9,16 @@ export function createMatchSession() {
   let activeMatch = null;
   /** @type {import('../shared/protocol.js').SnapshotCursor|null} */
   let cursor = null;
+  let inputSeq = 0;
   return {
     get session() {
       return session;
     },
-    /** @param {Session} value */
+    /** @param {Session & {inputSeq?: number}} value */
     joined(value) {
       session = { id: value.id, token: value.token, code: value.code };
+      if (typeof value.inputSeq === 'number' && value.inputSeq > inputSeq)
+        inputSeq = value.inputSeq;
     },
     /** @param {Record<string, any>} event @param {number} protocol */
     start(event, protocol) {
@@ -43,10 +46,17 @@ export function createMatchSession() {
       cursor = next;
       return true;
     },
+    /** @param {ReturnType<typeof import('../simulation.js').blankInput>} input */
+    inputCommand(input) {
+      return cursor
+        ? { type: 'input', input, matchId: cursor.matchId, seq: ++inputSeq }
+        : { type: 'input', input };
+    },
     clear() {
       session = null;
       activeMatch = null;
       cursor = null;
+      inputSeq = 0;
     },
   };
 }

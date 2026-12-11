@@ -20,13 +20,13 @@ for (const teamSize of [1, 2]) {
     }
     const matchId = 'ab'.repeat(24);
     const cursor = { matchId, seq: 10, tick: game.tick };
-    const source = { type: 'state', state: game, seq: 10, drill: null, cursor };
+    const source = { type: 'state', state: game, seq: 10, drill: null, cursor, events: [] };
     const legacy = matchEventForWire(source, 2);
     const current = matchEventForWire(source, 3);
-    const { events, eventSeq, ...legacyGame } = game;
+    const { events, eventSeq, noticeKind, ...legacyGame } = game;
     assert.deepEqual(legacy.state, legacyGame);
-    assert.equal(Object.hasOwn(current.state, 'events'), false);
-    assert.equal(Object.hasOwn(current.state, 'eventSeq'), false);
+    assert.deepEqual(current.state.events, []);
+    assert.equal(current.state.eventSeq, eventSeq);
     assert.equal(Object.hasOwn(legacy, 'cursor'), false);
     assert.equal(Object.hasOwn(legacy, 'matchId'), false);
     assert.equal(Object.hasOwn(current.state, 'rng'), false);
@@ -50,3 +50,24 @@ for (const teamSize of [1, 2]) {
     assert.deepEqual(advanceSnapshot(first, { ...current, seq: 11 }), { ...cursor, seq: 11 });
   });
 }
+
+test('one v3 snapshot preserves events from multiple ticks and validates their order', () => {
+  const game = createGame();
+  game.tick = 5;
+  game.eventSeq = 2;
+  game.events = [{ type: 'PossessionChanged', from: 0, to: 1, tick: 5, seq: 2 }];
+  const events = [
+    { type: 'PlayStopped', reason: 'shotClock', next: 1, tick: 4, seq: 1 },
+    ...game.events,
+  ];
+  const cursor = { matchId: 'ab'.repeat(24), seq: 3, tick: 5 };
+  const source = { type: 'state', state: game, cursor, events };
+  const current = matchEventForWire(source, 3);
+  assert.deepEqual(current.state.events, events);
+  assert.deepEqual(readSnapshotCursor(current), cursor);
+  const reversed = matchEventForWire({ ...source, events: [...events].reverse() }, 3);
+  assert.equal(readSnapshotCursor(reversed), null);
+  const prior = matchEventForWire(source, 2);
+  assert.equal(prior.state.events, undefined);
+  assert.equal(prior.events, undefined);
+});
