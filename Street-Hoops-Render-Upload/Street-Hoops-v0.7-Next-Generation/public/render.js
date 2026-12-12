@@ -1,4 +1,5 @@
 import { CourtCamera } from './graphics/camera.js';
+import { createContextDiagnostics, createContextProbe } from './graphics/context.js';
 import { THEMES } from './graphics/court-themes.js';
 import { sceneDetail } from './graphics/quality.js';
 import { SceneBuilder } from './graphics/scene.js';
@@ -18,28 +19,32 @@ export class Renderer {
   preview = null;
   /** @type {import('./graphics/scene.js').SceneMarker[]} */
   markers = [];
+  /** @type {ReturnType<typeof createContextProbe>|undefined} */
+  contextProbe;
 
-  /** @param {HTMLCanvasElement} canvas */
-  constructor(canvas, software = false) {
+  /** @param {HTMLCanvasElement} canvas @param {boolean} [software]
+   * @param {import('./graphics/context.js').ContextDiagnostics} [contextDiagnostics] */
+  constructor(canvas, software = false, contextDiagnostics = createContextDiagnostics()) {
     this.canvas = canvas;
     this.software = software;
+    this.contextDiagnostics = contextDiagnostics;
     this.initialize();
     if (this.software) this.quality = 'medium';
   }
 
   initialize() {
     if (this.backend) return;
-    const gl = this.software
-      ? null
-      : this.canvas.getContext('webgl', {
-          antialias: true,
-          alpha: false,
-          powerPreference: 'high-performance',
-          failIfMajorPerformanceCaveat: true,
-        });
-    this.software = !gl;
-    this.backend = gl ? new WebGLRenderer(this.canvas, gl) : new SoftwareRenderer(this.canvas);
-    this.backend.initialize();
+    if (!this.software)
+      this.contextProbe = createContextProbe(this.canvas, this.contextDiagnostics);
+    try {
+      const gl = this.contextProbe?.create() ?? null;
+      this.software = !gl;
+      this.backend = gl ? new WebGLRenderer(this.canvas, gl) : new SoftwareRenderer(this.canvas);
+      this.backend.initialize();
+    } catch (error) {
+      this.dispose();
+      throw error;
+    }
   }
 
   get capabilities() {
@@ -122,6 +127,8 @@ export class Renderer {
   }
 
   dispose() {
+    this.contextProbe?.dispose();
+    this.contextProbe = undefined;
     this.backend?.dispose();
     this.backend = undefined;
   }
