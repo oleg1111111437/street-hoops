@@ -4,7 +4,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --no-fund --no-audit
 COPY build-offline.mjs tsconfig.json ./
 COPY public ./public
-COPY scripts/release.mjs ./scripts/release.mjs
+COPY scripts/release.mjs scripts/build-identity.mjs ./scripts/
 COPY server ./server
 ARG SOURCE_COMMIT
 ARG RENDER_GIT_COMMIT

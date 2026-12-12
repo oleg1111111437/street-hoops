@@ -16,6 +16,7 @@ import { createStorage } from './storage.js';
 import { DEFAULT_SHOT_CLOCK, MATCH_TARGETS, TICK_HZ } from '../shared/game/config.js';
 import { DRILLS, drillMarkers } from '../shared/training.js';
 import { courtThemeId } from '../graphics/court-themes.js';
+import { createContextDiagnostics, readGraphicsDriver } from '../graphics/context.js';
 import { buildModifiers } from '../progress.js';
 import { CHAPTERS } from '../shared/content/chapters.js';
 import { createGame, blankInput, TYPES, teamOf } from '../simulation.js';
@@ -28,6 +29,7 @@ import { createSnapshotView } from './snapshot-view.js';
 import { createAudioCues } from './audio-cues.js';
 import { createAudioOutput } from './audio-output.js';
 import { loadSettings, saveSettings } from './settings.js';
+import { CLIENT_BUILD, buildLabel, graphicsLabel, readBuildDiagnostics } from './build-info.js';
 import { isBindingCode } from '../shared/settings.js';
 import { element as $, field, messageOf } from './screens/ui.js';
 let canvas = /** @type {HTMLCanvasElement} */ ($('court'));
@@ -49,14 +51,18 @@ const menu = $('menu'),
   hud = $('hud'),
   modal = $('modal'),
   content = $('modalContent');
+const versionLabel =
+  document.getElementById('clientBuildLabel') ?? document.querySelector('.version');
+if (versionLabel) versionLabel.textContent = 'STREET HOOPS / ' + buildLabel();
 /** @typedef {import('./screens/types.js').ClientRenderer} ClientRenderer */
 /** @typedef {ReturnType<typeof createGame>} GameState */
 /** @type {ClientRenderer} */
 let renderer;
 let initialError = '';
+const contextDiagnostics = createContextDiagnostics();
 /** @param {HTMLCanvasElement} target @param {boolean} [software] */
 function makeRenderer(target, software) {
-  return new Renderer(target, software);
+  return new Renderer(target, software, contextDiagnostics);
 }
 try {
   renderer = makeRenderer(canvas);
@@ -1147,20 +1153,23 @@ function fallbackRenderer(reason) {
 }
 function report() {
   let gl = renderer.gl,
-    debug = gl?.getExtension('WEBGL_debug_renderer_info');
+    bounds = canvas.getBoundingClientRect();
   return {
     ...diag,
-    appVersion:
-      document.querySelector('meta[name=street-hoops-version]')?.getAttribute('content') ?? null,
-    renderer: renderer.software
-      ? 'Canvas 2D'
-      : debug
-        ? gl?.getParameter(debug.UNMASKED_RENDERER_WEBGL)
-        : gl?.getParameter(gl.RENDERER) || 'WebGL',
+    appVersion: CLIENT_BUILD.version,
+    clientBuild: readBuildDiagnostics(),
+    renderPath: renderer.software ? 'Canvas 2D fallback' : 'WebGL',
+    ...readGraphicsDriver(gl),
+    contextCreation: contextDiagnostics,
     userAgent: navigator.userAgent,
     display: [screen.width, screen.height],
     viewport: [innerWidth, innerHeight],
     resolution: [canvas.width, canvas.height],
+    canvasCss: [bounds.width, bounds.height],
+    effectiveDpr: [
+      bounds.width ? canvas.width / bounds.width : 0,
+      bounds.height ? canvas.height / bounds.height : 0,
+    ],
     dpr: devicePixelRatio,
     scale: renderer.adaptiveScale || 1,
     quality: settings.quality,
@@ -1170,18 +1179,18 @@ function report() {
     contextLost: gl?.isContextLost() || false,
     initialError,
     webgl2Available: typeof WebGL2RenderingContext !== 'undefined',
-    hardwareAccelerationNote: renderer.software
-      ? 'Software fallback active; browser may have blocked GPU acceleration.'
-      : 'Inspect renderer name for software GPU implementations.',
   };
 }
 function updateDiagnostics() {
   let d = $('diagnosticHud');
   if (!d) return;
   d.hidden = !settings.diagnostics;
-  if (!d.hidden) {
+  const graphics = document.getElementById('buildGraphics');
+  if (!d.hidden || graphics) {
     let r = report();
-    d.textContent = `${r.fps} FPS · ${r.ms.toFixed(1)} ms\nStreet Hoops ${r.appVersion ?? 'source'}\nRender ${r.renderMs.toFixed(1)} ms · ${r.resolution.join('×')}\n${r.renderer}\n${r.quality} · ${r.ping ?? '—'} ms ping · dropped ${r.dropped.toFixed(2)} s`;
+    if (graphics) graphics.textContent = graphicsLabel(r);
+    if (!d.hidden)
+      d.textContent = `${r.fps} FPS · ${r.ms.toFixed(1)} ms\nStreet Hoops ${r.appVersion ?? 'source'}\nRender ${r.renderMs.toFixed(1)} ms · ${r.resolution.join('×')}\n${r.renderer}\n${r.quality} · ${r.ping ?? '—'} ms ping · dropped ${r.dropped.toFixed(2)} s`;
   }
 }
 
