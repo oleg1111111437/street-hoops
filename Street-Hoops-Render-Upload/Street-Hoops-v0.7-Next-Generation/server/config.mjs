@@ -6,14 +6,26 @@ const applicationRoot = path.dirname(fileURLToPath(new URL('../package.json', im
 export function readServerConfig(env = process.env) {
   const builtWeb = env.STREET_HOOPS_WEB_BUILD === '1';
   const base = path.join(applicationRoot, 'public');
+  const onRender = env.RENDER === 'true';
+  const production = env.NODE_ENV === 'production' || onRender;
+  const publicOrigin = env.PUBLIC_ORIGIN || env.RENDER_EXTERNAL_URL || '';
+  const storage = env.DATABASE_PROVIDER || (env.TURSO_DATABASE_URL ? 'turso' : 'sqlite');
   return {
     port: Number(env.PORT) || 8080,
     host: env.HOST || '0.0.0.0',
     dbFile: env.DB_PATH || path.join(applicationRoot, 'data', 'hoops.sqlite'),
+    storage,
+    turso: { url: env.TURSO_DATABASE_URL || '', authToken: env.TURSO_AUTH_TOKEN || '' },
     builtWeb,
     metricsIntervalMs: 30000,
     shutdownGraceMs: 1000,
     base,
     webBase: builtWeb ? path.join(applicationRoot, 'dist', 'web') : base,
+    production,
+    onRender,
+    persistentDataDir: env.PERSISTENT_DATA_DIR || '',
+    publicOrigin,
+    secureCookies: production || publicOrigin.startsWith('https://'),
+    recovery: { apiKey: env.RESEND_API_KEY || '', from: env.MAIL_FROM || '' },
   };
 }

@@ -10,8 +10,8 @@ import { TEAM_GAME_PLAYERS } from '../shared/game/roster.js';
 import { wireErrors } from '../shared/protocol.js';
 import { createRankedQueue } from './ranked.js';
 import { createMatchSession } from './match.js';
-import { createTransport } from './transport.js';
-import { createAccount } from './account.js';
+import { ConnectionError, createTransport } from './transport.js';
+import { createAccount, takeResetToken, watchResetLinks } from './account.js';
 import { createStorage } from './storage.js';
 import { DEFAULT_SHOT_CLOCK, MATCH_TARGETS, TICK_HZ } from '../shared/game/config.js';
 import { DRILLS, drillMarkers } from '../shared/training.js';
@@ -28,6 +28,7 @@ import { createSnapshotView } from './snapshot-view.js';
 import { createAudioCues } from './audio-cues.js';
 import { createAudioOutput } from './audio-output.js';
 import { loadSettings, saveSettings } from './settings.js';
+import { isBindingCode } from '../shared/settings.js';
 import { element as $, field, messageOf } from './screens/ui.js';
 let canvas = /** @type {HTMLCanvasElement} */ ($('court'));
 for (const [select, entries] of /** @type {const} */ ([
@@ -98,6 +99,9 @@ const localRuntime = createLocalRuntime();
 const snapshotView = createSnapshotView();
 const audioCues = createAudioCues(sound);
 const offline = !['http:', 'https:'].includes(location.protocol);
+let recoveryToken = offline
+  ? null
+  : takeResetToken(location.href, (url) => history.replaceState(history.state, '', url));
 const style = [{}, {}];
 const queue = createRankedQueue(() => performance.now());
 const match = createMatchSession();
@@ -297,7 +301,8 @@ function input() {
 }
 const transport = createTransport({
   url: offline ? null : `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`,
-  token: () => identity.token,
+  cookieAuth: () => identity.profile !== null,
+  accountName: () => identity.profile?.name || '',
   onReady: () => ($('net').textContent = 'CONNECTED'),
   onDisconnect() {
     $('net').textContent = 'DISCONNECTED';
@@ -315,20 +320,65 @@ const transport = createTransport({
   onEvent: onMessage,
 });
 const { connect, send } = transport;
-const identity = createAccount({ offline, storage, onChange: updateHome });
+const identity = createAccount({
+  offline,
+  storage,
+  onChange: updateHome,
+  onSettings(next) {
+    Object.assign(settings, next);
+    saveSettings(storage, settings);
+    renderer.quality = settings.quality;
+    renderer.adaptiveScale = 1;
+    updateDiagnostics();
+  },
+  onSettingsError: settingsSaveFailed,
+  onAccountChanged() {
+    goMenu();
+    showToast('La cuenta ha cambiado en otra pestaña. Estamos actualizando la sesión.');
+  },
+  onRestoreError(error) {
+    showToast(messageOf(error));
+  },
+});
 const { api, restore: restoreAccount, update: updateAccount } = identity;
 
 async function signOut() {
+  const name = identity.profile?.name;
+  try {
+    await identity.flushSettings();
+  } catch (error) {
+    settingsSaveFailed(error);
+  }
+  if (identity.profile?.name !== name) return false;
+  leaveRoom();
   if (!(await identity.signOut())) return false;
+  return true;
+}
+
+/** @param {string} route @param {import('./account.js').SignInInput} credentials */
+async function signIn(route, credentials) {
+  if (!(await identity.signIn(route, credentials))) return false;
   leaveRoom();
   return true;
 }
 
-/** @param {string} route @param {string} name @param {string} password */
-async function signIn(route, name, password) {
-  if (!(await identity.signIn(route, name, password))) return false;
+/** @param {'email'|'password'} route @param {Record<string, string>} body */
+async function changeCredentials(route, body) {
+  const name = identity.profile?.name;
+  try {
+    await identity.flushSettings();
+  } catch (error) {
+    settingsSaveFailed(error);
+  }
+  if (identity.profile?.name !== name) return false;
   leaveRoom();
-  return true;
+  return identity.changeCredentials(route, body);
+}
+
+/** @param {string} token @param {string} password */
+async function resetPassword(token, password) {
+  leaveRoom();
+  return identity.resetPassword(token, password);
 }
 
 function leaveRoom() {
@@ -457,13 +507,20 @@ function onMessage(m, protocol) {
     return;
   }
   if (m.type === 'error') {
+    if (m.code === wireErrors.accountChanged.code) {
+      identity.accountChanged();
+      return;
+    }
+    if (m.code === wireErrors.auth.code || m.message === wireErrors.auth.message) {
+      const autoQueue = !!queue.current;
+      const retrySolo = soloPending;
+      identity.expire();
+      goMenu();
+      if (retrySolo) afterAuth = () => launchSolo(retrySolo.kind, retrySolo.index);
+      accountScreen.openAccount(autoQueue, 'Tu sesión ha caducado. Inicia sesión para continuar.');
+      return;
+    }
     if (queue.current) {
-      if (m.code === wireErrors.auth.code || m.message === wireErrors.auth.message) {
-        identity.expire();
-        leaveRoom();
-        accountScreen.openAccount(true, 'Your session expired. Sign in again to play ranked.');
-        return;
-      }
       failQuickSearch(m.message);
       return;
     }
@@ -512,7 +569,7 @@ async function startQuickplay(size = rankedSize) {
   }
   rankedSize = size === 2 ? 2 : 1;
   const view = navigation.revision;
-  if (!identity.profile && identity.token) {
+  if (!identity.ready) {
     try {
       await restoreAccount();
     } catch (e) {
@@ -521,7 +578,7 @@ async function startQuickplay(size = rankedSize) {
     }
   }
   if (view !== navigation.revision) return;
-  if (!identity.profile || !identity.token) {
+  if (!identity.profile) {
     accountScreen.openAccount(true);
     return;
   }
@@ -540,6 +597,13 @@ async function startQuickplay(size = rankedSize) {
 
 function persist() {
   saveSettings(storage, settings);
+  identity.saveSettings(settings);
+}
+
+/** @param {unknown} error */
+function settingsSaveFailed(error) {
+  if (error instanceof ConnectionError && error.code === 'ACCOUNT_CHANGED') return;
+  showToast('No se han guardado los ajustes en tu cuenta. ' + messageOf(error));
 }
 
 /** @type {string|null} */
@@ -580,8 +644,11 @@ const onlineScreen = createOnlineScreen({
   api,
 });
 const accountScreen = createAccountScreen({
+  identity,
   signIn,
   signOut,
+  changeCredentials,
+  resetPassword,
   updateAccount,
   offline,
   showModal,
@@ -767,6 +834,10 @@ $('queueDetails').onclick = onlineScreen.showSearch;
 window.addEventListener('keydown', (e) => {
   if (pendingBind) {
     e.preventDefault();
+    if (!isBindingCode(e.code)) {
+      showToast('Esta tecla no se puede asignar. Prueba otra.');
+      return;
+    }
     settings.keys[pendingBind] = e.code;
     pendingBind = null;
     persist();
@@ -1125,10 +1196,14 @@ window.addEventListener('unhandledrejection', (e) => {
 document.addEventListener('visibilitychange', () => {
   frameLoop.resetClock();
   localRuntime.reset();
+  if (document.visibilityState === 'hidden')
+    void identity.flushSettings().catch(settingsSaveFailed);
 });
 
 window.addEventListener('pagehide', (event) => {
+  void identity.flushSettings().catch(settingsSaveFailed);
   if (event.persisted) return;
+  stopWatchingResetLinks();
   canvasBindings.abort();
   frameLoop.stop();
   clearTimeout(toastTimer);
@@ -1150,12 +1225,22 @@ Object.assign(window, {
 });
 let invite = new URLSearchParams(location.search).get('team');
 if (invite && /^[a-z0-9_]{3,24}$/.test(invite)) preferredPartner = invite;
+const stopWatchingResetLinks = watchResetLinks({
+  events: window,
+  readUrl: () => location.href,
+  replaceUrl: (url) => history.replaceState(history.state, '', url),
+  onReset(token) {
+    recoveryToken = token;
+    accountScreen.openReset(token);
+  },
+});
 frameLoop.start();
 navigate('home');
 updateHome();
 updateDiagnostics();
+if (recoveryToken !== null) accountScreen.openReset(recoveryToken);
 restoreAccount()
   .then(() => {
-    if (preferredPartner) onlineScreen.openOnline();
+    if (recoveryToken === null && preferredPartner) onlineScreen.openOnline();
   })
   .catch((e) => showToast(messageOf(e)));

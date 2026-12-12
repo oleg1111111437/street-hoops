@@ -1,6 +1,7 @@
 import { C, PI, look, mat, mul, norm, perspective } from './geometry.js';
 import { BODY_PROFILES, meshData } from './meshes.js';
 import { resizeCanvas } from './quality.js';
+import { AthleteRenderer } from './athlete-renderer.js';
 
 /** @typedef {{buf: WebGLBuffer, count: number}} Mesh */
 /** @typedef {{col: number[], glow: number, pattern: number, verts: number[]}} MeshBatch */
@@ -28,6 +29,8 @@ export class WebGLRenderer {
   camera = [0, 0, 0];
   quality = 'high';
   adaptiveScale = 1;
+  /** @type {AthleteRenderer|undefined} */
+  athletes;
 
   /** @param {HTMLCanvasElement} canvas @param {WebGLRenderingContext} gl */
   constructor(canvas, gl) {
@@ -39,6 +42,8 @@ export class WebGLRenderer {
     if (this.program) return;
     try {
       this.createResources();
+      this.athletes = new AthleteRenderer(this.gl);
+      this.athletes.initialize();
       this.canvas.addEventListener('webglcontextlost', this.onContextLost);
     } catch (error) {
       this.dispose();
@@ -219,6 +224,7 @@ export class WebGLRenderer {
   render(frame, camera, quality, adaptiveScale) {
     const gl = this.gl;
     if (!this.program || gl.isContextLost()) return;
+    gl.useProgram(this.program);
     this.camera = camera.eye;
     this.quality = quality;
     this.adaptiveScale = adaptiveScale;
@@ -231,11 +237,8 @@ export class WebGLRenderer {
     const sky = C(frame.court.theme.sky);
     gl.clearColor(sky[0], sky[1], sky[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.uniformMatrix4fv(
-      this.loc.uVP,
-      false,
-      mul(perspective(PI / 3.1, w / h, 0.08, 115), look(camera.eye, camera.target)),
-    );
+    const vp = mul(perspective(PI / 3.1, w / h, 0.08, 115), look(camera.eye, camera.target));
+    gl.uniformMatrix4fv(this.loc.uVP, false, vp);
     gl.uniform3fv(this.loc.uEye, camera.eye);
     gl.uniform3fv(this.loc.uSky, sky);
     gl.uniform3fv(this.loc.uLight, C(frame.court.theme.light));
@@ -244,6 +247,8 @@ export class WebGLRenderer {
       if ('radius' in o) this.shadow(o.x, o.z, o.radius);
       else this.draw(o.kind, o.m, o.col, o.glow, o.alpha, o.pattern);
     }
+    this.athletes?.render(frame, camera, vp, quality, adaptiveScale);
+    this.bound = null;
   }
 
   /** @param {string} quality @param {number} adaptiveScale */
@@ -253,6 +258,8 @@ export class WebGLRenderer {
 
   onContextLost = (/** @type {Event} */ event) => {
     event.preventDefault();
+    this.athletes?.dispose(true);
+    this.athletes = undefined;
     // The browser invalidates every handle. They must not be deleted on restoration.
     this.forgetResources();
   };
@@ -260,6 +267,8 @@ export class WebGLRenderer {
   dispose() {
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
     const gl = this.gl;
+    this.athletes?.dispose();
+    this.athletes = undefined;
     for (const mesh of Object.values(this.mesh)) gl.deleteBuffer(mesh.buf);
     if (this.program) {
       if (!gl.isContextLost() && gl.getParameter(gl.CURRENT_PROGRAM) === this.program)

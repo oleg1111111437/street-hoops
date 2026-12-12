@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "sourceSha256": "67dd1948cb199b8862cffe597ff88a9c281adcb04d6909605ce86eeccdf8a0f8",
+  "fittedSha256": "c4b3f427c773c664465fa298d3ad6d623f32f5c9147289fe6454b4b97eb633e8",
+  "sourceVertices": 55613,
+  "vertices": 55709,
+  "chestSkinVerticesReweighted": 750,
+  "beforeChestArmWeightMax": 1.0,
+  "afterChestArmWeightMax": 0.9973889213002298,
+  "jerseyTrianglesBefore": 3016,
+  "jerseyTrianglesAfter": 2633,
+  "jerseyHemY": 1.202,
+  "tuckMetres": 0.012,
+  "tuckedVertices": 170,
+  "bodyFacesRemoved": 0,
+  "shoeChanges": 0,
+  "skeletonChanges": 0,
+  "clipChanges": 0
+}

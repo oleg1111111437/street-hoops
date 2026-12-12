@@ -33,6 +33,17 @@ for (const name of [
   sourceRoutes.set('/' + file, file);
 }
 for (const path of [
+  'assets/athlete.js',
+  'assets/athlete-low.js',
+  'graphics/athlete-renderer.js',
+  'graphics/athlete-resource.js',
+  'graphics/athlete-rig.js',
+  'graphics/rig-math.js',
+  'client/audio-output.js',
+  'client/settings.js',
+  'client/storage.js',
+  'shared/ranked-economy.js',
+  'shared/settings.js',
   'graphics/camera.js',
   'graphics/characters.js',
   'graphics/court-cache.js',

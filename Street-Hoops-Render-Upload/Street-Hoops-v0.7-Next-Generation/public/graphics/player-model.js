@@ -1,5 +1,5 @@
 import { C, TAU, segMat } from './geometry.js';
-import { faceResource } from './characters.js';
+import { faceResource, usesBuiltInAthlete } from './characters.js';
 
 /**
  * Emit an articulated player in the shared scene. The rig uses player-local joints.
@@ -23,7 +23,7 @@ export function addPlayer(geometry, player, detail) {
   /** @param {string} kind @param {number[]} a @param {number[]} b @param {number} r @param {string} c */
   let M = (kind, a, b, r, c, rz = r) => draw(kind, segMat(P(a), P(b), r, rz), C(c));
   shadow(player.x, player.z, 0.49);
-  {
+  if (!detail.skinnedAthletes || !usesBuiltInAthlete(pal)) {
     /** @param {number[]} a @param {number[]} b */
     let center = (a, b, t = 0.5) => a.map((v, i) => v + (b[i] - v) * t);
     /** @param {number[]} v @param {number} x @param {number} y @param {number} z */

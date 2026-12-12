@@ -430,6 +430,7 @@ kbd {
 
 #toast {
   position: fixed;
+  pointer-events: none;
   z-index: 20;
   right: 24px;
   top: 80px;

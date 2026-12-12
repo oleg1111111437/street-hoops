@@ -1,5 +1,10 @@
 import { appearance, division, equippedStyle } from '../../public/competitive.js';
 import { freshProgress, ovr } from '../../public/progress.js';
+import {
+  defaultSettings,
+  normalizeSettings,
+  validateSettings,
+} from '../../public/shared/settings.js';
 import { seasonFor } from './calendar.mjs';
 
 function freshTeam() {
@@ -36,66 +41,75 @@ export function newProfile(name) {
     purchases: [],
     daily: {},
     weekly: {},
+    settings: defaultSettings(),
   };
+}
+
+/** @param {any} p @param {string} season */
+function normalizedProfile(p, season) {
+  p.progress ??= freshProgress();
+  p.team ??= freshTeam();
+  if (!p.season) p.season = season;
+  if (p.season !== season) {
+    p.seasonHistory = [
+      {
+        season: p.season,
+        rp: p.rp,
+        peak: p.peak,
+        division: division(p.peak),
+        wins: p.wins,
+        losses: p.losses,
+      },
+      ...(p.seasonHistory || []),
+    ].slice(0, 24);
+    if (p.peak >= 1200 && !p.inventory.includes('legend')) p.inventory.push('legend');
+    p.team.seasonHistory = [
+      {
+        season: p.season,
+        rp: p.team.rp,
+        peak: p.team.peak,
+        wins: p.team.wins,
+        losses: p.team.losses,
+      },
+      ...p.team.seasonHistory,
+    ].slice(0, 24);
+    p.team.rp = Math.floor(p.team.rp * 0.6);
+    p.team.wins = p.team.losses = p.team.streak = 0;
+    p.team.peak = p.team.rewardPeak = p.team.rp;
+    p.rp = Math.floor(p.rp * 0.6);
+    p.wins = p.losses = p.streak = 0;
+    p.peak = p.rp;
+    p.rewardPeak = p.rp;
+    p.season = season;
+  }
+  return p;
 }
 
 export class PlayerProfiles {
   #lastRollover = '';
 
-  /** @param {import('./sqlite-repository.mjs').SQLiteAccountsRepository} store */
+  /** @param {import('./sql-repository.mjs').SQLAccountsRepository} store */
   constructor(store) {
     this.store = store;
   }
   /** @param {string} name @param {string} [season] */
-  get(name, season = seasonFor().id) {
-    const p = this.store.readProfile(name);
-    p.progress ??= freshProgress();
-    p.team ??= freshTeam();
-    if (!p.season) p.season = season;
-    if (p.season !== season) {
-      p.seasonHistory = [
-        {
-          season: p.season,
-          rp: p.rp,
-          peak: p.peak,
-          division: division(p.peak),
-          wins: p.wins,
-          losses: p.losses,
-        },
-        ...(p.seasonHistory || []),
-      ].slice(0, 24);
-      if (p.peak >= 1200 && !p.inventory.includes('legend')) p.inventory.push('legend');
-      p.team.seasonHistory = [
-        {
-          season: p.season,
-          rp: p.team.rp,
-          peak: p.team.peak,
-          wins: p.team.wins,
-          losses: p.team.losses,
-        },
-        ...p.team.seasonHistory,
-      ].slice(0, 24);
-      p.team.rp = Math.floor(p.team.rp * 0.6);
-      p.team.wins = p.team.losses = p.team.streak = 0;
-      p.team.peak = p.team.rewardPeak = p.team.rp;
-      p.rp = Math.floor(p.rp * 0.6);
-      p.wins = p.losses = p.streak = 0;
-      p.peak = p.rp;
-      p.rewardPeak = p.rp;
-      p.season = season;
-    }
-    return p;
+  async get(name, season = seasonFor().id) {
+    const p = await this.store.readProfile(name);
+    return normalizedProfile(p, season);
   }
   /** @param {{ name: string }} p */
   save(p) {
-    this.store.saveProfile(p);
+    return this.store.saveProfile(p);
   }
   /** @param {string} name */
-  profile(name) {
+  async profile(name) {
     const season = seasonFor();
-    const p = this.get(name, season.id);
+    const { profile, version } = await this.store.profileRecord(name);
+    const p = normalizedProfile(profile, season.id);
     return {
       ...p,
+      profileVersion: version,
+      settings: p.settings ? normalizeSettings(p.settings) : null,
       division: division(p.rp),
       placement: Math.max(0, 5 - p.wins - p.losses),
       seasonEnds: season.end,
@@ -108,12 +122,22 @@ export class PlayerProfiles {
       },
     };
   }
+  /** @param {string} name @param {unknown} settings */
+  updateSettings(name, settings) {
+    const normalized = validateSettings(settings);
+    return this.store.transaction(async () => {
+      const profile = await this.get(name);
+      profile.settings = normalized;
+      await this.save(profile);
+      return this.profile(name);
+    });
+  }
   /** @param {string[]} names @param {number} now */
-  matchmakingProfiles(names, now) {
+  async matchmakingProfiles(names, now) {
     const season = seasonFor(new Date(now)).id;
     const baseOvr = ovr(freshProgress());
     return new Map(
-      this.store.matchmakingRows(names).map((row) => {
+      (await this.store.matchmakingRows(names)).map((row) => {
         const current = !row.profile_season || row.profile_season === season;
         const soloRp = Number(row.solo_rp);
         const teamRp = Number(row.team_rp);
@@ -133,17 +157,21 @@ export class PlayerProfiles {
       }),
     );
   }
-  rolloverSeason() {
+  async rolloverSeason() {
     const season = seasonFor().id;
     if (season === this.#lastRollover) return;
-    this.store.transaction(() => {
-      for (const name of this.store.outOfSeason(season)) this.save(this.get(name, season));
-    });
+    // Each player is independent and reads already normalize the season. Keep
+    // remote write transactions short; a partial pass can safely resume later.
+    for (const name of await this.store.outOfSeason(season))
+      await this.store.transaction(async () => {
+        await this.save(await this.get(name, season));
+      });
     this.#lastRollover = season;
   }
-  leaders(mode = 1) {
-    return this.store
-      .leaders(seasonFor().id, mode)
-      .map((row) => ({ ...row, division: division(row.rp) }));
+  async leaders(mode = 1) {
+    return (await this.store.leaders(seasonFor().id, mode)).map((row) => ({
+      ...row,
+      division: division(row.rp),
+    }));
   }
 }

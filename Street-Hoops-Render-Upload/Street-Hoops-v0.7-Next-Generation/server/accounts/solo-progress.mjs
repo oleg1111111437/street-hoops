@@ -4,7 +4,7 @@ import { day } from './calendar.mjs';
 
 export class SoloProgress {
   /**
-   * @param {import('./sqlite-repository.mjs').SQLiteAccountsRepository} store
+   * @param {import('./sql-repository.mjs').SQLAccountsRepository} store
    * @param {import('./profiles.mjs').PlayerProfiles} profiles
    */
   constructor(store, profiles) {
@@ -13,28 +13,28 @@ export class SoloProgress {
   }
   /** @param {string} name @param {any} key */
   upgradePlayer(name, key) {
-    return this.store.transaction(() => {
-      let p = this.profiles.get(name);
+    return this.store.transaction(async () => {
+      let p = await this.profiles.get(name);
       if (!upgradeBuild(p.progress, key))
         throw Error('Upgrade unavailable: insufficient points or attribute limit');
-      this.profiles.save(p);
+      await this.profiles.save(p);
       return this.profiles.profile(name);
     });
   }
   /** @param {string} name @param {any} type */
-  setBuild(name, type) {
+  async setBuild(name, type) {
     if (!ARCHETYPES.includes(type)) throw Error('Unknown play style');
-    return this.store.transaction(() => {
-      let p = this.profiles.get(name);
+    return this.store.transaction(async () => {
+      let p = await this.profiles.get(name);
       p.progress.type = type;
-      this.profiles.save(p);
+      await this.profiles.save(p);
       return this.profiles.profile(name);
     });
   }
   /** @param {string} name @param {any} index @param {any} choice */
   chooseStory(name, index, choice) {
-    return this.store.transaction(() => {
-      let p = this.profiles.get(name);
+    return this.store.transaction(async () => {
+      let p = await this.profiles.get(name);
       if (
         !Number.isInteger(index) ||
         index < 0 ||
@@ -45,13 +45,13 @@ export class SoloProgress {
         throw Error('Chapter unavailable');
       if (p.progress.cleared.includes(index)) throw Error('Completed decisions are final');
       p.progress.choices[index] = choice;
-      this.profiles.save(p);
+      await this.profiles.save(p);
       return this.profiles.profile(name);
     });
   }
   /** @param {import('./settlements.mjs').SoloResult} result @param {Date} at */
-  apply({ names: [name], kind, index, summary, passed, stats, grade, engaged }, at) {
-    let p = this.profiles.get(name),
+  async apply({ names: [name], kind, index, summary, passed, stats, grade, engaged }, at) {
+    let p = await this.profiles.get(name),
       g = p.progress,
       xp = 0,
       coins = 0,
@@ -97,7 +97,7 @@ export class SoloProgress {
     p.hc += coins;
     g.missions.unshift({ kind, index, summary, passed, grade, date: at.toISOString() });
     g.missions = g.missions.slice(0, 60);
-    this.profiles.save(p);
+    await this.profiles.save(p);
     return {
       kind,
       index,

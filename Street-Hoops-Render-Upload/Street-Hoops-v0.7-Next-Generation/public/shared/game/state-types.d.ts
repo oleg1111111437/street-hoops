@@ -49,6 +49,8 @@ export interface FootSupport {
   duration: number;
   from: number[];
   fromYaw: number;
+  releasedInCycle?: boolean;
+  target?: number[];
 }
 
 export interface PlayerState {

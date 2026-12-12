@@ -15,7 +15,7 @@ import { matchQueuedPlayers } from './matchmaking-service.mjs';
 
 /** @param {AccountServices} dependencies */
 export function createGameService({ auth, economy }) {
-  /** @typedef {ReturnType<AccountServices['economy']['profile']>} Profile */
+  /** @typedef {Awaited<ReturnType<AccountServices['economy']['profile']>>} Profile */
   /** @typedef {Omit<ReturnType<typeof createGame>, 'winner'> & { winner: number|null }} Game */
   /** @typedef {ReturnType<typeof import('../public/shared/training.js').startDrill>} Drill */
   /**
@@ -26,7 +26,9 @@ export function createGameService({ auth, economy }) {
    * @property {number} protocol
    * @property {string} account
    * @property {string|null} authToken
+   * @property {string} cookieToken
    * @property {number} authExpires
+   * @property {number} operationVersion
    * @property {MatchSession|null} room
    * @property {number|null} id
    * @property {{ code: string, id: number, stateSent: boolean }|null} [result]
@@ -73,7 +75,17 @@ export function createGameService({ auth, economy }) {
     rooms = new Map(),
     /** @type {Map<string, QueueEntry>} */
     rankedQueue = new Map(),
+    /** @type {Set<Peer>} */
     peers = new Set();
+  /** @type {WeakMap<Peer, {tail: Promise<void>, pending: number}>} */
+  const controlQueues = new WeakMap();
+  /** @type {Set<Promise<void>>} */
+  const controls = new Set();
+  /** @type {Promise<void>|undefined} */
+  let pairing;
+  let stopping = false;
+  /** @type {Set<{token: string, revoked: Set<string>}>} */
+  const pendingAuthentication = new Set();
   const outcomes = createMatchOutcomes(economy, (outcome) => {
     for (const peer of peers) {
       if (peer.result?.code === outcome.code) deliverResult(peer, outcome);
@@ -110,9 +122,10 @@ export function createGameService({ auth, economy }) {
   /**
    * @param {(event: unknown, shared?: boolean) => void} transmit
    * @param {() => boolean} [available]
+   * @param {string} [cookieToken]
    * @returns {Peer}
    */
-  function connect(transmit, available = () => true) {
+  function connect(transmit, available = () => true, cookieToken = '') {
     const peer = {
       transmit,
       available,
@@ -122,7 +135,9 @@ export function createGameService({ auth, economy }) {
       id: null,
       account: '',
       authToken: null,
+      cookieToken,
       authExpires: 0,
+      operationVersion: 0,
     };
     peers.add(peer);
     return peer;
@@ -130,6 +145,7 @@ export function createGameService({ auth, economy }) {
 
   /** @param {Peer} peer */
   function disconnect(peer) {
+    peer.operationVersion++;
     peer.closed = true;
     peers.delete(peer);
     detach(peer);
@@ -393,10 +409,31 @@ export function createGameService({ auth, economy }) {
     };
   }
   /** @param {QueueEntry[]} entries @param {number} teamSize */
-  function startRanked(entries, teamSize) {
-    if (!entries.every((entry) => entry.phase === 'queued' && !entry.peer.closed)) return;
+  async function startRanked(entries, teamSize) {
+    /** @param {QueueEntry} entry */
+    const eligible = (entry) =>
+      !stopping &&
+      entry.phase === 'queued' &&
+      !entry.peer.closed &&
+      entry.peer.available() &&
+      !entry.peer.room &&
+      entry.peer.authExpires > Date.now() &&
+      entry.peer.account === entry.profile.name &&
+      rankedQueue.get(entry.peer.account) === entry;
+    if (!entries.every(eligible)) return;
+    const verified = await Promise.all(
+      entries.map(async (entry) => ({
+        account: await auth.accountFor(entry.peer.authToken),
+        profile: await economy.profile(entry.peer.account),
+      })),
+    );
+    if (
+      !entries.every(eligible) ||
+      !verified.every((value, id) => value.account === entries[id].peer.account)
+    )
+      return;
     const slots = entries.map((entry, id) =>
-      makeSlot(entry.peer, economy.profile(entry.peer.account), id === 0 ? entry.token : undefined),
+      makeSlot(entry.peer, verified[id].profile, id === 0 ? entry.token : undefined),
     );
     const game = createGame({
       ...rankedOptions,
@@ -435,13 +472,26 @@ export function createGameService({ auth, economy }) {
     announce(r);
   }
   function pairRanked() {
-    matchQueuedPlayers(
-      rankedQueue.values(),
-      economy,
-      Date.now(),
-      (entry, found, needed) => send(entry.peer, { type: 'queue', found, needed }),
-      startRanked,
-    );
+    if (pairing) return pairing;
+    if (stopping || !rankedQueue.size) return Promise.resolve();
+    pairing = (async () => {
+      await economy.rolloverSeason();
+      if (stopping) return;
+      await matchQueuedPlayers(
+        rankedQueue.values(),
+        economy,
+        Date.now(),
+        (entry, found, needed) => send(entry.peer, { type: 'queue', found, needed }),
+        startRanked,
+      );
+    })()
+      .catch(() => {
+        console.error(JSON.stringify({ event: 'matchmaking-error' }));
+      })
+      .finally(() => {
+        pairing = undefined;
+      });
+    return pairing;
   }
   function serverFull() {
     return rooms.size + rankedQueue.size + outcomes.pendingCount >= SESSION_LIMIT;
@@ -462,11 +512,69 @@ export function createGameService({ auth, economy }) {
   function rejectReady(p) {
     error(p, 'Ranked matches start automatically. Use Ranked 1v1 to find your next opponent.');
   }
+  /** @param {Peer} p */
+  function operation(p) {
+    const version = p.operationVersion;
+    const account = p.account;
+    const authToken = p.authToken;
+    return () =>
+      !stopping &&
+      !p.closed &&
+      p.available() &&
+      p.operationVersion === version &&
+      p.account === account &&
+      p.authToken === authToken;
+  }
+  /** @param {(p: Peer, m: any, now: number) => void | Promise<void>} handler */
+  function serializeControl(handler) {
+    /** @param {Peer} p @param {any} m @param {number} now */
+    return (p, m, now) => {
+      if (stopping || p.closed) return Promise.resolve();
+      const state = controlQueues.get(p) ?? { tail: Promise.resolve(), pending: 0 };
+      if (state.pending >= 8) {
+        error(p, 'Please wait for your previous request to finish.');
+        return Promise.resolve();
+      }
+      const version = p.operationVersion;
+      state.pending++;
+      const work = state.tail
+        .then(async () => {
+          if (stopping || p.closed || version !== p.operationVersion) return;
+          await handler(p, m, now);
+        })
+        .catch(() => {
+          if (!p.closed && version === p.operationVersion)
+            error(p, 'Account storage is temporarily unavailable. Please try again.');
+        })
+        .finally(() => {
+          state.pending--;
+          controls.delete(work);
+        });
+      state.tail = work;
+      controlQueues.set(p, state);
+      controls.add(work);
+      return work;
+    };
+  }
   /** @param {Peer} p @param {any} m */
-  function authenticate(p, m) {
-    const session = auth.sessionFor(m.token);
-    if (!session) {
-      error(p, 'Account session expired');
+  async function authenticate(p, m) {
+    const current = operation(p);
+    const token = m.cookie === true ? p.cookieToken : m.token;
+    const pending = { token, revoked: new Set() };
+    pendingAuthentication.add(pending);
+    let session;
+    try {
+      session = await auth.sessionFor(token);
+    } finally {
+      pendingAuthentication.delete(pending);
+    }
+    if (!current()) return;
+    if (m.cookie === true && m.account !== undefined && m.account !== session?.name) {
+      send(p, { type: 'error', ...wireErrors.accountChanged });
+      return;
+    }
+    if (!session || pending.revoked.has(session.name) || session.expires <= Date.now()) {
+      send(p, { type: 'error', ...wireErrors.auth });
       return;
     }
     if (p.room || rankedQueue.get(p.account)?.peer === p) {
@@ -475,7 +583,7 @@ export function createGameService({ auth, economy }) {
     }
     if (p.account !== session.name) p.result = null;
     p.account = session.name;
-    p.authToken = m.token;
+    p.authToken = token;
     p.authExpires = session.expires;
     send(p, { type: 'authenticated', name: session.name });
     return;
@@ -487,17 +595,23 @@ export function createGameService({ auth, economy }) {
   }
   /** @param {Peer} p */
   function leave(p) {
+    p.operationVersion++;
     p.result = null;
     detach(p, true);
     return;
   }
   /** @param {Peer} p @param {any} m @param {number} now */
-  function resume(p, m, now) {
+  async function resume(p, m, now) {
+    const current = operation(p);
     const code = m.code;
+    const account = await auth.accountFor(p.authToken);
+    if (!current()) return;
+    now = Date.now();
     if (
       typeof code !== 'string' ||
       !p.account ||
-      auth.accountFor(p.authToken) !== p.account ||
+      account !== p.account ||
+      p.authExpires <= now ||
       p.room ||
       rankedQueue.has(p.account)
     ) {
@@ -531,7 +645,19 @@ export function createGameService({ auth, economy }) {
       !otherSession(p) &&
       typeof m.token === 'string'
     ) {
-      const recovered = outcomes.replay(code, p.account, m.token, now);
+      const recovered = await outcomes.replay(code, p.account, m.token, now);
+      if (!current()) return;
+      now = Date.now();
+      if (
+        p.room ||
+        rankedQueue.has(p.account) ||
+        otherSession(p) ||
+        outcomes.pendingFor(p.account) ||
+        p.authExpires <= now
+      ) {
+        error(p, 'Room session expired. Join again.');
+        return;
+      }
       if (recovered) {
         p.result = { code, id: recovered.id, stateSent: false };
         joined(p, code, recovered.id, m.token, recovered.payload.kind === 'ranked');
@@ -567,8 +693,15 @@ export function createGameService({ auth, economy }) {
     return;
   }
   /** @param {Peer} p @param {any} m @param {number} now */
-  function ranked(p, m, now) {
-    if (!p.account || auth.accountFor(p.authToken) !== p.account) {
+  async function ranked(p, m, now) {
+    const current = operation(p);
+    if (!p.account) {
+      error(p, 'Sign in to enter ranked matchmaking');
+      return;
+    }
+    const account = await auth.accountFor(p.authToken);
+    if (!current()) return;
+    if (account !== p.account || p.authExpires <= Date.now()) {
       error(p, 'Sign in to enter ranked matchmaking');
       return;
     }
@@ -604,6 +737,18 @@ export function createGameService({ auth, economy }) {
       error(p, 'Enter a different valid teammate username.');
       return;
     }
+    const profile = await economy.profile(p.account);
+    if (!current()) return;
+    if (
+      p.room ||
+      otherSession(p) ||
+      outcomes.pendingFor(p.account) ||
+      p.authExpires <= Date.now() ||
+      serverFull()
+    ) {
+      error(p, 'Your session changed while loading. Please try again.');
+      return;
+    }
     /** @type {QueueEntry} */
     const entry = {
       code: newCode(),
@@ -612,19 +757,26 @@ export function createGameService({ auth, economy }) {
       peer: p,
       size,
       partner,
-      joinedAt: now,
-      profile: economy.profile(p.account),
+      joinedAt: Math.max(now, Date.now()),
+      profile,
     };
     p.result = null;
     rankedQueue.set(p.account, entry);
     joined(p, entry.code, 0, entry.token, true);
     announceSearch(entry);
-    pairRanked();
+    await pairRanked();
     return;
   }
   /** @param {Peer} p @param {any} m */
-  function solo(p, m) {
-    if (!p.account || auth.accountFor(p.authToken) !== p.account) {
+  async function solo(p, m) {
+    const current = operation(p);
+    if (!p.account) {
+      error(p, 'Sign in to save training and story progress');
+      return;
+    }
+    const account = await auth.accountFor(p.authToken);
+    if (!current()) return;
+    if (account !== p.account || p.authExpires <= Date.now()) {
       error(p, 'Sign in to save training and story progress');
       return;
     }
@@ -636,7 +788,12 @@ export function createGameService({ auth, economy }) {
       error(p, 'This account already has an active session.');
       return;
     }
-    const profile = economy.profile(p.account);
+    const profile = await economy.profile(p.account);
+    if (!current()) return;
+    if (p.room || otherSession(p) || p.authExpires <= Date.now()) {
+      error(p, 'Your session changed while loading. Please try again.');
+      return;
+    }
     const plan = planSolo(profile, m.kind, m.index);
     if (plan.error !== undefined) {
       error(p, plan.error);
@@ -720,6 +877,7 @@ export function createGameService({ auth, economy }) {
   }
   /** @param {Peer} peer */
   function clearAuthentication(peer) {
+    peer.operationVersion++;
     peer.account = '';
     peer.authToken = null;
     peer.authExpires = 0;
@@ -764,12 +922,7 @@ export function createGameService({ auth, economy }) {
       }
       if (now >= nextPairing) {
         nextPairing = now + 1000;
-        try {
-          economy.rolloverSeason();
-          pairRanked();
-        } catch {
-          console.error(JSON.stringify({ event: 'matchmaking-error' }));
-        }
+        void pairRanked();
       }
       outcomes.retry(wall);
       acc = Math.min(0.15, acc + (now - last) / 1000);
@@ -825,12 +978,18 @@ export function createGameService({ auth, economy }) {
     }, 8).unref();
   }
 
-  /** @param {string} name @param {string} token */
+  /** @param {string} name @param {string} [token] */
   function revokeConnections(name, token) {
+    // A session query can return its old snapshot after a password change or
+    // logout. Invalidate those lookups without cancelling unrelated accounts.
+    for (const pending of pendingAuthentication) {
+      if (token === undefined || pending.token === token) pending.revoked.add(name);
+    }
     for (const peer of peers) {
-      if (peer.account === name && peer.authToken === token) {
+      if (peer.account === name && (token === undefined || peer.authToken === token)) {
         detach(peer, true);
         clearAuthentication(peer);
+        send(peer, { type: 'error', ...wireErrors.auth });
       }
     }
   }
@@ -843,13 +1002,28 @@ export function createGameService({ auth, economy }) {
       pending: outcomes.pendingCount,
       wsConnections: peers.size,
     }),
+    async drain() {
+      stopping = true;
+      for (const peer of peers) peer.operationVersion++;
+      await Promise.all([...controls]);
+      await pairing;
+    },
     flushSettlements() {
-      outcomes.flush(Date.now());
+      return outcomes.flush(Date.now());
     },
     revokeConnections,
     startLoop,
     connect,
     disconnect,
-    commands: { authenticate, ping, leave, resume, ranked, solo, removed, inRoom },
+    commands: {
+      authenticate: serializeControl(authenticate),
+      ping,
+      leave,
+      resume: serializeControl(resume),
+      ranked: serializeControl(ranked),
+      solo: serializeControl(solo),
+      removed,
+      inRoom,
+    },
   };
 }

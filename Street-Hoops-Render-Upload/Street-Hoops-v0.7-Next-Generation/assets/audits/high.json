@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "height": 1.95,
+  "sourceHeight": 1.9500000476837158,
+  "normalizationScale": 1.0,
+  "vertexCount": 55709,
+  "sourceSha256": "c4b3f427c773c664465fa298d3ad6d623f32f5c9147289fe6454b4b97eb633e8",
+  "glbSha256": "c4b3f427c773c664465fa298d3ad6d623f32f5c9147289fe6454b4b97eb633e8",
+  "triangles": 64705,
+  "primitiveCount": 22,
+  "boneCount": 69,
+  "textureCount": 13,
+  "animations": [
+    "Idle",
+    "Walk",
+    "Run",
+    "Walk backwards",
+    "Strafe left",
+    "Strafe right"
+  ],
+  "maxWeightError": 4.470348358154297e-08,
+  "maxBindPoseError": 9.509201274348527e-08,
+  "runtimeBytes": 9205829
+}

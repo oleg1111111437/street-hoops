@@ -17,7 +17,7 @@ export class ConnectionError extends Error {
 
 /**
  * @param {{
- *   url: string|null, token: () => string,
+ *   url: string|null, token?: () => string, cookieAuth?: () => boolean, accountName?: () => string,
  *   onReady: () => void, onDisconnect: () => void,
  *   onEvent: (event: Record<string, any>, version: number) => void,
  *   createSocket?: (url: string) => WebSocket, handshakeMs?: number,
@@ -26,7 +26,9 @@ export class ConnectionError extends Error {
 export function createTransport(config) {
   const {
     url,
-    token,
+    token = () => '',
+    cookieAuth = () => false,
+    accountName = () => '',
     onReady,
     onDisconnect,
     onEvent,
@@ -102,8 +104,13 @@ export function createTransport(config) {
         connecting = null;
         ready = true;
         protocol = version ?? LEGACY_PROTOCOL;
-        const credential = token();
-        if (credential) send({ type: 'auth', token: credential });
+        if (cookieAuth()) {
+          const account = accountName();
+          send({ type: 'auth', cookie: true, ...(account ? { account } : {}) });
+        } else {
+          const credential = token();
+          if (credential) send({ type: 'auth', token: credential });
+        }
         onReady();
         resolve();
       }

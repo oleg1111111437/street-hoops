@@ -1,0 +1,14 @@
+{
+  "sourceTriangles": 64705,
+  "triangles": 16000,
+  "vertices": 25730,
+  "draws": 22,
+  "sizeBytes": 2325272,
+  "maxWeightError": 5.21540641784668e-08,
+  "heightBounds": [
+    -6.454266986111179e-05,
+    1.950006127357483
+  ],
+  "blenderVersion": "4.3.2",
+  "sha256": "7e33887f1a5d41589136eafc8b418b0485d04ce587da41e2ad771ec4eafc4d91"
+}

@@ -115,10 +115,10 @@ export function gaitUpdate(p, dt) {
   p.gaitSpeed = speed;
   p.slide = mix(p.slide || 0, stance, filter);
   const running = clamp((speed - 1.6) / 3.9, 0, 1),
-    cycleLength = 0.82 + 1.43 * running,
-    period = clamp(cycleLength / Math.max(0.7, speed), 0.35, 0.9),
+    cycleLength = Math.min(0.82, 0.42 + speed * 0.25) + 1.43 * running,
+    period = cycleLength / Math.max(0.12, speed),
     contact = mix(0.63, 0.45, running),
-    swingDuration = clamp(period * (1 - contact), 0.14, 0.36);
+    swingDuration = clamp(period * (1 - contact), 0.12, 0.45);
   p.gait = (p.gait + (speed * dt) / cycleLength) % 1;
   p.dribblePhase = (p.dribblePhase + dt * (1.55 + speed * 0.16)) % 1;
   const feet = p.foot,
@@ -140,14 +140,18 @@ export function gaitUpdate(p, dt) {
         duration: swingDuration,
         from: base,
         fromYaw: p.dir,
+        releasedInCycle: false,
       };
       continue;
     }
     const reach = flatDistance([f.x, f.z], base),
       yawError = Math.abs(angleDelta(f.yaw ?? p.dir, p.dir));
+    // A reach correction can start a step before its phase window. Landing must
+    // not release that same foot a second time while the window is still open.
+    if (f.stance && q < contact) f.releasedInCycle = false;
     if (
       f.stance &&
-      ((walking && (q >= contact || reach > 0.54)) ||
+      ((walking && !f.releasedInCycle && (q >= contact || reach > 0.64)) ||
         (!walking && (reach > 0.13 || yawError > 1.0)))
     ) {
       // Slow walking and pivoting always leave one supporting foot on the floor.
@@ -157,6 +161,8 @@ export function gaitUpdate(p, dt) {
         f.duration = walking ? swingDuration : 0.23;
         f.from = [f.x, f.z];
         f.fromYaw = f.yaw ?? p.dir;
+        f.releasedInCycle = true;
+        delete f.target;
       }
     }
     if (!f.stance) {
@@ -164,16 +170,24 @@ export function gaitUpdate(p, dt) {
       const u = clamp(f.swing / f.duration, 0, 1),
         remaining = f.duration - f.swing;
       // Aim ahead of the centre of mass by half a stance, not an instantaneous offset.
-      let lead = walking ? Math.min(0.36, period * contact * 0.48) : 0,
+      let lead = walking ? period * contact * 0.5 : 0,
         dx = p.vx * (remaining + lead),
         dz = p.vz * (remaining + lead),
-        limit = walking ? 0.46 + speed * remaining : 0.0,
+        limit = walking ? 0.54 + speed * remaining : 0.0,
         l = Math.hypot(dx, dz);
       if (l > limit && l > 0) {
         dx *= limit / l;
         dz *= limit / l;
       }
       let target = [base[0] + dx, base[1] + dz];
+      // A late brake or a collision may change velocity in one tick. Retarget
+      // the landing smoothly instead of snapping an almost-landed foot back.
+      if (f.target) {
+        const correction = flatDistance(f.target, target);
+        const retarget = correction > 0 ? Math.min(1, (dt * 6) / correction) : 1;
+        target = target.map((value, index) => mix(f.target[index], value, retarget));
+      }
+      f.target = target;
       const blend = smooth(u);
       f.x = mix(f.from[0], target[0], blend);
       f.z = mix(f.from[1], target[1], blend);
@@ -404,7 +418,13 @@ function upperBodyPose(p, locomotion, action, progress, shoot, attachment, i) {
   const { points, hip, jump, rotate, speed } = locomotion;
   const side = i ? 1 : -1;
   let sh = rotate([points.chest[0] + side * 0.275, hip + 0.59, points.chest[2]]);
-  let armSwing = Math.sin(p.gait * PI * 2 + i * PI) * Math.min(0.34, speed * 0.08),
+  const support = p.foot?.[i],
+    swingLimit = Math.min(0.34, speed * 0.08);
+  // Counter-swing follows the actual foot, including early recovery steps and
+  // backpedalling. Ball handling and shot layers still take priority below.
+  let armSwing = support
+      ? clamp(-worldToLocal(p, support.x, support.z)[1] * 0.7, -swingLimit, swingLimit)
+      : -Math.cos(p.gait * PI * 2 + i * PI) * swingLimit,
     armBend = clamp(speed / 4, 0, 1);
   /** @type {number[]} */
   let hand = [

@@ -23,6 +23,10 @@ export const wireErrors = Object.freeze({
   invalid: { code: 'INVALID_COMMAND', message: 'Invalid message.' },
   unknown: { code: 'UNKNOWN_COMMAND', message: 'Unknown command.' },
   auth: { code: 'INVALID_SESSION', message: 'Account session expired' },
+  accountChanged: {
+    code: 'ACCOUNT_CHANGED',
+    message: 'The account changed in another tab. Reload the current account before continuing.',
+  },
   resume: { code: 'INVALID_RESUME', message: 'Room session expired. Join again.' },
   stale: { code: 'UPDATE_REQUIRED', message: 'Update the game to connect to this server.' },
 });
@@ -77,7 +81,23 @@ export function decodeCommand(value, protocol = LEGACY_PROTOCOL) {
           }
         : { error: wireErrors.invalid };
     case 'auth':
-      return typeof value.token === 'string' && /^[a-f0-9]{64}$/.test(value.token)
+      if (value.cookie === true && value.token === undefined) {
+        if (
+          value.account !== undefined &&
+          (typeof value.account !== 'string' || !/^[a-z0-9_]{3,24}$/.test(value.account))
+        )
+          return { error: wireErrors.auth };
+        return {
+          command: {
+            type,
+            cookie: true,
+            ...(value.account !== undefined ? { account: value.account } : {}),
+          },
+        };
+      }
+      return value.cookie === undefined &&
+        typeof value.token === 'string' &&
+        /^[a-f0-9]{64}$/.test(value.token)
         ? { command: { type, token: value.token } }
         : { error: wireErrors.auth };
     case 'resume':

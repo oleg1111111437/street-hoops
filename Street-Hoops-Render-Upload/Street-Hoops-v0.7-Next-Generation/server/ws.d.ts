@@ -5,7 +5,7 @@ declare module 'ws' {
   import { Duplex } from 'node:stream';
 
   export class WebSocket extends EventEmitter {
-    constructor(url: string, options?: { autoPong?: boolean });
+    constructor(url: string, options?: { autoPong?: boolean; headers?: Record<string, string> });
     static readonly OPEN: 1;
     readonly readyState: number;
     readonly bufferedAmount: number;
@@ -40,4 +40,10 @@ declare module 'ws' {
     ): void;
     close(): void;
   }
+}
+
+// @libsql/isomorphic-ws 0.1.5 ships this type but omits it from its exports map.
+// Keep the declaration narrow; the game uses the official libSQL HTTP transport.
+declare module '@libsql/isomorphic-ws' {
+  export { WebSocket } from 'ws';
 }

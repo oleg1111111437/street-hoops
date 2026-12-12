@@ -17,11 +17,12 @@ RUN npm ci --omit=dev --no-fund --no-audit
 COPY --chown=node:node server.mjs accounts.mjs ./
 COPY --chown=node:node public ./public
 COPY --chown=node:node server ./server
+COPY --chown=node:node scripts/database.mjs scripts/turso-database.mjs ./scripts/
 COPY --from=build --chown=node:node /app/dist/web ./dist/web
 COPY --from=build --chown=node:node /app/dist/release-manifest.json ./dist/release-manifest.json
 RUN mkdir -p /app/data && chown node:node /app/data
 USER node
-ENV HOST=0.0.0.0 PORT=8080 DB_PATH=/app/data/hoops.sqlite STREET_HOOPS_WEB_BUILD=1
+ENV HOST=0.0.0.0 PORT=8080 DB_PATH=/app/data/hoops.sqlite PERSISTENT_DATA_DIR=/app/data NODE_ENV=production STREET_HOOPS_WEB_BUILD=1
 VOLUME ["/app/data"]
 EXPOSE 8080
 CMD ["node","server.mjs"]

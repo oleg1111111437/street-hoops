@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "sourceSha256": "12a0bba63464efa4370cf9d72d2902f7750484efb76d38eeae02b098bbca09f8",
+  "referenceSha256": "3a4b16e92a142092cc2377a83fb6d8626b15ef899727538ae2ca8f1afb0b5a59",
+  "repairedSha256": "67dd1948cb199b8862cffe597ff88a9c281adcb04d6909605ce86eeccdf8a0f8",
+  "originalVertices": 54664,
+  "vertices": 55613,
+  "originalSkinTriangles": 18842,
+  "restoredSkinTriangles": 1900,
+  "restoredVertices": 949,
+  "existingFacesUnchanged": true,
+  "existingPositionsUnchanged": true,
+  "skeletonIdenticalToReference": true,
+  "facialMorphsPreserved": 34
+}

@@ -6,7 +6,7 @@ import { day, week } from './calendar.mjs';
 
 export class RankedResults {
   /**
-   * @param {import('./sqlite-repository.mjs').SQLiteAccountsRepository} store
+   * @param {import('./sql-repository.mjs').SQLAccountsRepository} store
    * @param {import('./profiles.mjs').PlayerProfiles} profiles
    */
   constructor(store, profiles) {
@@ -28,17 +28,23 @@ export class RankedResults {
   }
 
   /** @param {import('./settlements.mjs').RankedResult} result @param {Date} at */
-  apply({ id, teamSize, names, winner, score, forfeit, active, leavers }, at) {
+  async apply({ id, teamSize, names, winner, score, forfeit, active, leavers }, at) {
     const teamMode = teamSize === 2;
     const date = day(at);
-    const players = names.map((name) => this.profiles.get(name));
-    const repeated = teamMode
-      ? !forfeit &&
-        active.every(Boolean) &&
-        TEAM_ROSTERS[0].some((a) =>
-          TEAM_ROSTERS[1].some((b) => this.store.pairCount(2, names[a], names[b], date) >= 3),
-        )
-      : this.store.pairCount(1, names[0], names[1], date) >= 3;
+    const players = [];
+    for (const name of names) players.push(await this.profiles.get(name));
+    let repeated = false;
+    if (!teamMode) {
+      repeated = (await this.store.pairCount(1, names[0], names[1], date)) >= 3;
+    } else if (!forfeit && active.every(Boolean)) {
+      for (const a of TEAM_ROSTERS[0]) {
+        for (const b of TEAM_ROSTERS[1]) {
+          if ((await this.store.pairCount(2, names[a], names[b], date)) >= 3) repeated = true;
+          if (repeated) break;
+        }
+        if (repeated) break;
+      }
+    }
     const changes = calculateRankedEconomy({
       mode: teamMode ? 2 : 1,
       players: players.map((player) =>
@@ -54,7 +60,8 @@ export class RankedResults {
       day: date,
       week: week(at),
     });
-    const entries = players.map((player, index) => {
+    const entries = [];
+    for (const [index, player] of players.entries()) {
       const { rating, daily, weekly, win, delta, coins, bonuses, eligible, xp } = changes[index];
       const ladder = teamMode
         ? Object.assign(player.team, rating)
@@ -79,14 +86,15 @@ export class RankedResults {
       };
       ladder.history.unshift(entry);
       ladder.history = ladder.history.slice(0, 100);
-      this.profiles.save(player);
-      return entry;
-    });
+      await this.profiles.save(player);
+      entries.push(entry);
+    }
     if (!teamMode) {
-      this.store.insertSoloRankedPair(id, names, date);
+      await this.store.insertSoloRankedPair(id, names, date);
     } else if (changes[0].eligible) {
       for (const a of TEAM_ROSTERS[0])
-        for (const b of TEAM_ROSTERS[1]) this.store.insertTeamPair(id, names[a], names[b], date);
+        for (const b of TEAM_ROSTERS[1])
+          await this.store.insertTeamPair(id, names[a], names[b], date);
     }
     return entries;
   }

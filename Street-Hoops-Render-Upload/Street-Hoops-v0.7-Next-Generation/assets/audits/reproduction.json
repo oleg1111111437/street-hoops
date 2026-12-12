@@ -1,0 +1,35 @@
+{
+  "generator": "ara3d",
+  "version": "0.28.0",
+  "gitHead": "fefb2e77be8b9d60e09229896247f347c3ece270",
+  "tarballUrl": "https://registry.npmjs.org/ara3d/-/ara3d-0.28.0.tgz",
+  "tarballIntegrity": "sha512-4BGh6pJYVp3Si2ieTQmZclFGAAIeBaln6ezZCXOdh3rsw8O9Dj5cqGUB6eKaISME5sP4Q2aOQ658rz3BTEBBrA==",
+  "dataSha256": "148b8dc2f63977d4f9264d190b672499e2fa9a75ba4dd8ffa1cc68de5fdcfe5d",
+  "toolVersions": {
+    "node": "v24.24.0"
+  },
+  "exports": {
+    "main": {
+      "file": "main/Street_Hoops_Athlete.glb",
+      "sha256": "ab23d4ddf6f358b728034551fbf58d62cf405bd20e0437e02cea676e8381b81f",
+      "bytes": 7321540
+    },
+    "torso": {
+      "file": "torso/Street_Hoops_Torso_Reference.glb",
+      "sha256": "a56eaea6e8e8ee8d4db884425a6ca9979e41b92bb8b522b9bb14475b7aed5df0",
+      "bytes": 6916128
+    }
+  },
+  "runtimeModules": {
+    "high": {
+      "file": "final/athlete.js",
+      "sha256": "243f85317fbf775cb4669653288f43061697aa4985714d0e6ac59a832947b9fb",
+      "bytes": 7883839
+    },
+    "low": {
+      "file": "final/low/athlete-low.js",
+      "sha256": "7e33887f1a5d41589136eafc8b418b0485d04ce587da41e2ad771ec4eafc4d91",
+      "bytes": 2325272
+    }
+  }
+}

@@ -4,13 +4,14 @@ import { AuthSessions } from './server/accounts/auth.mjs';
 import { Inventory } from './server/accounts/inventory.mjs';
 import { Settlements } from './server/accounts/settlements.mjs';
 
-export { AuthenticationBusy } from './server/accounts/auth.mjs';
+export { AccountError, AuthenticationBusy } from './server/accounts/auth.mjs';
 export { seasonFor } from './server/accounts/calendar.mjs';
 
 export class Accounts {
-  /** @param {string} file */
+  /** @param {string | import('./server/accounts/sql-repository.mjs').SQLAccountsRepository} file */
   constructor(file) {
-    this.store = new SQLiteAccountsRepository(file);
+    this.store = typeof file === 'string' ? new SQLiteAccountsRepository(file) : file;
+    this.ready = this.store.ready;
     const profiles = new PlayerProfiles(this.store);
     const auth = new AuthSessions(this.store, profiles);
     const inventory = new Inventory(this.store, profiles);
@@ -19,7 +20,6 @@ export class Accounts {
     this.stageResult = this.settlements.stage.bind(this.settlements);
     this.recoverResults = this.settlements.recover.bind(this.settlements);
     this.replayResult = this.settlements.replay.bind(this.settlements);
-    this.db = this.store.db;
     this.get = profiles.get.bind(profiles);
     this.profile = profiles.profile.bind(profiles);
     this.matchmakingProfiles = profiles.matchmakingProfiles.bind(profiles);
@@ -30,6 +30,17 @@ export class Accounts {
     this.session = auth.session.bind(auth);
     this.auth = auth.auth.bind(auth);
     this.logout = auth.logout.bind(auth);
+    this.registerAccount = auth.registerAccount.bind(auth);
+    this.signIn = auth.signIn.bind(auth);
+    this.accountSession = auth.accountSession.bind(auth);
+    this.withSession = auth.withSession.bind(auth);
+    this.migrateSession = auth.migrateSession.bind(auth);
+    this.changePassword = auth.changePassword.bind(auth);
+    this.changeEmail = auth.changeEmail.bind(auth);
+    this.requestReset = auth.requestReset.bind(auth);
+    this.resetPassword = auth.resetPassword.bind(auth);
+    this.flushRecovery = auth.flushRecovery.bind(auth);
+    this.updateSettings = profiles.updateSettings.bind(profiles);
     this.cosmetic = inventory.cosmetic.bind(inventory);
     this.purchase = inventory.purchase.bind(inventory);
     this.unequip = inventory.unequip.bind(inventory);
@@ -40,8 +51,14 @@ export class Accounts {
     this.pairCount = ranked.pairCount.bind(ranked);
     this.teamPairCount = ranked.teamPairCount.bind(ranked);
   }
-  close() {
-    this.store.close();
+  get db() {
+    if (!(this.store instanceof SQLiteAccountsRepository))
+      throw Error('Direct SQLite access is unavailable for remote accounts.');
+    return this.store.db;
+  }
+  async close() {
+    await this.flushRecovery();
+    await this.store.close();
   }
   /**
    * @param {string} id @param {readonly string[]} names @param {number} winner
@@ -90,8 +107,8 @@ export class Accounts {
    * @param {number|string} index @param {string} summary @param {boolean} passed
    * @param {Record<string, number>} stats @param {string} grade
    */
-  finishSolo(id, name, kind, index, summary, passed, stats, grade, engaged = true) {
-    return this.settlements.settle({
+  async finishSolo(id, name, kind, index, summary, passed, stats, grade, engaged = true) {
+    const receipt = await this.settlements.settle({
       kind,
       id,
       names: [name],
@@ -101,6 +118,7 @@ export class Accounts {
       stats,
       grade,
       engaged,
-    })[0];
+    });
+    return receipt[0];
   }
 }

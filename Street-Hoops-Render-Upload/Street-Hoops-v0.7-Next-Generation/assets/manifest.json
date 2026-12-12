@@ -1,0 +1,24 @@
+{
+  "sourceCommit": "a3b9ee1296d503be45c45e3f819eebda7866aa84",
+  "generator": "ara3d 0.28.0",
+  "generatorGitHead": "fefb2e77be8b9d60e09229896247f347c3ece270",
+  "verifiedTools": {
+    "node": "24.24.0",
+    "python": "3.12.16",
+    "pillow": "13.0.0",
+    "blender": "4.3.2"
+  },
+  "fittedGLBSha256": "c4b3f427c773c664465fa298d3ad6d623f32f5c9147289fe6454b4b97eb633e8",
+  "highSha256": "243f85317fbf775cb4669653288f43061697aa4985714d0e6ac59a832947b9fb",
+  "lowSha256": "7e33887f1a5d41589136eafc8b418b0485d04ce587da41e2ad771ec4eafc4d91",
+  "recreationVerifiedByteIdentical": true,
+  "scripts": {
+    "export-athlete-source.py": "50718649bbf5ad39024c0cbbf2c8dcfde98584e6033d0c4ddb1866da5cd73301",
+    "convert-athlete.py": "3094aa6a03f6452fbfb4d8eaeddf71e041459afdaf1802b596f943d546575adf",
+    "correct-athlete-skinning.py": "5ee50ba6445facbe6a0790d9fc884cba17f675d3d5bd496120108b8c13dd9e2b",
+    "restore-athlete-torso.py": "a9e1b798996f85920f49c49d374264639ffa8fb47d7b363da55d4a48ecd6cb5b",
+    "fit-athlete-clothes.py": "06b342f4cfcdef024faf24801f0e080f20604ddcdc38592651928bb22c2699f3",
+    "build-athlete-lod.py": "336af0deb5dc17b8e2342939f91751e05b79fd731a90512abe4ceaf3a89b35d8",
+    "optimize-athlete-textures.py": "fc40a1533ba70c2a6a6b3d1ca85a03a526fb88bc61c7b296847d131ca1e9c4e2"
+  }
+}

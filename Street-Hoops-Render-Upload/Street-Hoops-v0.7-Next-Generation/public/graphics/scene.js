@@ -22,7 +22,7 @@ import { addPlayer } from './player-model.js';
 /** @typedef {{x: number, z: number, active: boolean, done: boolean}} SceneMarker */
 /** @typedef {{ball?: string, seam?: string}} BallStyle */
 /** @typedef {ReturnType<typeof characterPalette>} CharacterPalette */
-/** @typedef {{id: number, x: number, z: number, dir: number, footYaw: number[], pose: ReturnType<typeof poseFor>, palette: CharacterPalette, indicator: {thickness: number, color: string}|null}} ScenePlayer */
+/** @typedef {{id: number, x: number, z: number, dir: number, motion: import('../motion.js').MotionPlayer, hasBall: boolean, footYaw: number[], pose: ReturnType<typeof poseFor>, palette: CharacterPalette, indicator: {thickness: number, color: string}|null}} ScenePlayer */
 /** @typedef {ReturnType<SceneBuilder['build']>} SceneFrame */
 
 // Legacy snapshots carry the score but no event stream.
@@ -147,6 +147,8 @@ export class SceneBuilder {
         x,
         z,
         dir,
+        motion: player,
+        hasBall: ball.owner === id,
         pose,
         footYaw: [0, 1].map((index) =>
           pose.jump > 0.01 ? dir : (player.foot?.[index]?.yaw ?? dir),
@@ -162,6 +164,7 @@ export class SceneBuilder {
       styles[ball.owner >= 0 ? ball.owner : ball.shooter >= 0 ? ball.shooter : local] || {};
     if (!court.neighborhood) addBall(geometry, ball, time, ballStyle, detail);
     return {
+      time,
       court,
       objects,
       players,

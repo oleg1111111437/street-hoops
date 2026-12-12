@@ -86,7 +86,11 @@ export class Renderer {
       state,
       local,
       styles,
-      sceneDetail(this.quality, this.backend.capabilities.compact),
+      sceneDetail(
+        this.quality,
+        this.backend.capabilities.compact,
+        this.backend instanceof WebGLRenderer,
+      ),
       this.markers,
     );
     const camera = this.camera.follow(

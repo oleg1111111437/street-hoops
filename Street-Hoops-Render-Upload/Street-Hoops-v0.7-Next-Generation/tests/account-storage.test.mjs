@@ -6,10 +6,9 @@ import { backup, DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { Accounts } from '../accounts.mjs';
 import { freshProgress } from '../public/progress.js';
-
+import { ACCOUNTS_SCHEMA_VERSION } from '../server/accounts/schema.mjs';
 const now = new Date('2026-03-16T12:00:00Z');
 const names = ['alice', 'bob', 'claire', 'david'];
-
 /** @param {string} name */
 function savedProfile(name) {
   return {
@@ -31,7 +30,6 @@ function savedProfile(name) {
     weekly: {},
   };
 }
-
 /** @param {import('node:test').TestContext} t */
 function temp(t) {
   t.mock.timers.enable({ apis: ['Date'], now });
@@ -39,14 +37,12 @@ function temp(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
-
 /** @param {DatabaseSync} db @param {string[]} players */
 function seed(db, players) {
   const insert = db.prepare('INSERT INTO players (name,salt,password,data) VALUES(?,?,?,?)');
   for (const name of players)
     insert.run(name, 'fixture', 'fixture', JSON.stringify(savedProfile(name)));
 }
-
 test('migration preserves legacy bytes and receipts, is repeatable, and backup restores to another database', async (t) => {
   const dir = temp(t);
   const original = join(dir, 'legacy.sqlite');
@@ -63,40 +59,51 @@ test('migration preserves legacy bytes and receipts, is repeatable, and backup r
     .run('historical', 'alice', 'bob', '2026-03-16', JSON.stringify(historical));
   const baseline = old.prepare('SELECT * FROM players ORDER BY name').all();
   old.close();
-
   const migrated = new Accounts(original);
+  await migrated.ready;
   try {
-    assert.equal(migrated.db.prepare('PRAGMA user_version').get()?.user_version, 3);
+    assert.equal(
+      migrated.db.prepare('PRAGMA user_version').get()?.user_version,
+      ACCOUNTS_SCHEMA_VERSION,
+    );
     assert.deepEqual(
       migrated.db.prepare('SELECT name,salt,password,data FROM players ORDER BY name').all(),
       baseline,
     );
-    assert.deepEqual(migrated.settle('historical', names.slice(0, 2), 0, [21, 12]), historical);
-    assert.equal(migrated.profile('alice').progress.xp, 240);
-    assert.equal(migrated.profile('alice').team.rp, 0);
-    assert.equal(migrated.profile('alice').hc, 850);
-    assert.deepEqual(migrated.profile('alice').inventory, ['retro']);
-    assert.equal(migrated.pairCount('alice', 'bob'), 1);
+    assert.deepEqual(
+      await migrated.settle('historical', names.slice(0, 2), 0, [21, 12]),
+      historical,
+    );
+    assert.equal((await migrated.profile('alice')).progress.xp, 240);
+    assert.equal((await migrated.profile('alice')).team.rp, 0);
+    assert.equal((await migrated.profile('alice')).hc, 850);
+    assert.deepEqual((await migrated.profile('alice')).inventory, ['retro']);
+    assert.equal(await migrated.pairCount('alice', 'bob'), 1);
     await backup(migrated.db, copy);
   } finally {
-    migrated.close();
+    await migrated.close();
   }
-
   const restored = new Accounts(copy);
+  await restored.ready;
   try {
-    assert.equal(restored.db.prepare('PRAGMA user_version').get()?.user_version, 3);
+    assert.equal(
+      restored.db.prepare('PRAGMA user_version').get()?.user_version,
+      ACCOUNTS_SCHEMA_VERSION,
+    );
     assert.equal(restored.db.prepare('PRAGMA integrity_check').get()?.integrity_check, 'ok');
     assert.deepEqual(
       restored.db.prepare('SELECT name,salt,password,data FROM players ORDER BY name').all(),
       baseline,
     );
-    assert.deepEqual(restored.settle('historical', names.slice(0, 2), 0, [21, 12]), historical);
+    assert.deepEqual(
+      await restored.settle('historical', names.slice(0, 2), 0, [21, 12]),
+      historical,
+    );
   } finally {
-    restored.close();
+    await restored.close();
   }
 });
-
-test('failed schema migration rolls back and newer versions fail closed', (t) => {
+test('failed schema migration rolls back and newer versions fail closed', async (t) => {
   const path = join(temp(t), 'invalid.sqlite');
   const legacy = new DatabaseSync(path);
   // An unrelated legacy table conflicts with one of the new names.
@@ -104,7 +111,7 @@ test('failed schema migration rolls back and newer versions fail closed', (t) =>
     "CREATE TABLE currency_ledger (legacy_value TEXT); INSERT INTO currency_ledger VALUES ('keep');",
   );
   legacy.close();
-  assert.throws(() => new Accounts(path), /currency_ledger/);
+  await assert.rejects(async () => new Accounts(path).ready, /currency_ledger/);
   const check = new DatabaseSync(path);
   try {
     assert.equal(check.prepare('PRAGMA user_version').get()?.user_version, 0);
@@ -117,46 +124,56 @@ test('failed schema migration rolls back and newer versions fail closed', (t) =>
       'keep',
     );
     check.exec('PRAGMA user_version=999');
-    assert.throws(() => new Accounts(path), /Unsupported accounts database schema/);
+    await assert.rejects(
+      async () => new Accounts(path).ready,
+      /Unsupported accounts database schema/,
+    );
     assert.equal(check.prepare('PRAGMA user_version').get()?.user_version, 999);
   } finally {
     check.close();
   }
 });
-
-test('a failed team write rolls back all profiles; recovery uses the recorded result once', (t) => {
+test('a failed team write rolls back all profiles; recovery uses the recorded result once', async (t) => {
   const path = join(temp(t), 'team.sqlite');
   const first = new Accounts(path);
+  await first.ready;
   try {
     seed(first.db, names);
     first.db.exec(`
       CREATE TRIGGER reject_third_update BEFORE UPDATE OF data ON players
       WHEN NEW.name='claire' BEGIN SELECT RAISE(FAIL,'fixture third update'); END;
     `);
-    assert.throws(() => first.settleTeam('team', names, 0, [21, 10]), /fixture third update/);
+    await assert.rejects(
+      async () => await first.settleTeam('team', names, 0, [21, 10]),
+      /fixture third update/,
+    );
     assert.equal(
       first.db.prepare('SELECT settled_at FROM settlement_log WHERE id=?').get('team')?.settled_at,
       null,
     );
     assert.equal(first.db.prepare('SELECT count(*) AS total FROM currency_ledger').get()?.total, 0);
-    assert.ok(names.every((name) => first.profile(name).team.history.length === 0));
+    for (const name of names) assert.equal((await first.profile(name)).team.history.length, 0);
     first.db.exec('DROP TRIGGER reject_third_update');
   } finally {
-    first.close();
+    await first.close();
   }
-  t.mock.timers.setTime(now.getTime() + 86_400_000);
+  t.mock.timers.setTime(now.getTime() + 86400000);
   const recovered = new Accounts(path);
+  await recovered.ready;
   try {
-    assert.throws(() => recovered.settleTeam('team', names, 1, [10, 21]), /Conflicting result ID/);
-    recovered.recoverResults();
-    recovered.recoverResults();
-    const response = recovered.settleTeam('team', names, 0, [21, 10]);
+    await assert.rejects(
+      async () => await recovered.settleTeam('team', names, 1, [10, 21]),
+      /Conflicting result ID/,
+    );
+    await recovered.recoverResults();
+    await recovered.recoverResults();
+    const response = await recovered.settleTeam('team', names, 0, [21, 10]);
     assert.deepEqual(
       response.map((/** @type {{ coins: number }} */ entry) => entry.coins),
       [100, 25, 100, 25],
     );
     for (const name of names) {
-      const profile = recovered.profile(name);
+      const profile = await recovered.profile(name);
       assert.equal(profile.team.history.length, 1);
       assert.equal(profile.team.history[0].date, now.toISOString());
     }
@@ -172,69 +189,69 @@ test('a failed team write rolls back all profiles; recovery uses the recorded re
       4,
     );
   } finally {
-    recovered.close();
+    await recovered.close();
   }
 });
-
-test('profile and indexed leaderboard reads leave storage untouched across a UTC season boundary', (t) => {
+test('profile and indexed leaderboard reads leave storage untouched across a UTC season boundary', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-03-31T23:59:59.999Z') });
   const accounts = new Accounts(':memory:');
-  t.after(() => accounts.close());
+  await accounts.ready;
+  t.after(async () => await accounts.close());
   seed(accounts.db, ['bob', 'alice']);
-  const profile = accounts.get('alice');
+  const profile = await accounts.get('alice');
   profile.peak = 1200;
   profile.progress.attributes.speed = 99;
-  accounts.save(profile);
+  await accounts.save(profile);
   const before = accounts.db.prepare('SELECT name,data FROM players ORDER BY name').all();
   t.mock.timers.setTime(Date.parse('2026-04-01T00:00:00.000Z'));
   assert.deepEqual(
-    accounts.leaders(1).map((player) => [player.name, player.rp, player.wins]),
+    (await accounts.leaders(1)).map((player) => [player.name, player.rp, player.wins]),
     [
       ['alice', 90, 0],
       ['bob', 90, 0],
     ],
   );
   assert.deepEqual(
-    accounts.leaders(2).map((player) => player.rp),
+    (await accounts.leaders(2)).map((player) => player.rp),
     [0, 0],
   );
-  assert.ok(accounts.profile('alice').inventory.includes('legend'));
-  const card = accounts.matchmakingProfiles(['alice'], Date.now()).get('alice');
+  assert.ok((await accounts.profile('alice')).inventory.includes('legend'));
+  const card = (await accounts.matchmakingProfiles(['alice'], Date.now())).get('alice');
   assert.deepEqual(card, {
     name: 'alice',
     rp: 90,
     team: { rp: 0 },
-    ovr: accounts.profile('alice').ovr,
+    ovr: (await accounts.profile('alice')).ovr,
   });
   assert.deepEqual(
     accounts.db.prepare('SELECT name,data FROM players ORDER BY name').all(),
     before,
   );
-  accounts.rolloverSeason();
+  await accounts.rolloverSeason();
   const after = accounts.db.prepare('SELECT name,data FROM players ORDER BY name').all();
   assert.notDeepEqual(after, before);
-  accounts.rolloverSeason();
+  await accounts.rolloverSeason();
   assert.deepEqual(accounts.db.prepare('SELECT name,data FROM players ORDER BY name').all(), after);
-  const rolled = accounts.profile('alice');
+  const rolled = await accounts.profile('alice');
   assert.equal(rolled.seasonHistory.length, 1);
   assert.deepEqual(rolled.inventory, ['retro', 'legend']);
   assert.equal(rolled.rp, 90);
 });
-
-test('matchmaking finds only same-day pairs at the repeat cap in either order', (t) => {
+test('matchmaking finds only same-day pairs at the repeat cap in either order', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now });
   const accounts = new Accounts(':memory:');
-  t.after(() => accounts.close());
+  await accounts.ready;
+  t.after(async () => await accounts.close());
   seed(accounts.db, names);
   for (const [i, order] of [
     ['alice', 'bob'],
     ['bob', 'alice'],
     ['alice', 'bob'],
   ].entries()) {
-    accounts.settle(String(i), order, 0, [21, 12]);
+    await accounts.settle(String(i), order, 0, [21, 12]);
   }
-  assert.deepEqual(accounts.blockedPairs(1, names, now.getTime()), [['alice', 'bob']]);
-  assert.deepEqual(accounts.blockedPairs(1, ['alice', 'claire'], now.getTime()), []);
-  assert.deepEqual(accounts.blockedPairs(2, names, now.getTime()), []);
-  assert.deepEqual(accounts.blockedPairs(1, names, now.getTime() + 86_400_000), []);
+  assert.deepEqual(await accounts.blockedPairs(1, names, now.getTime()), [['alice', 'bob']]);
+  assert.deepEqual(await accounts.blockedPairs(1, ['alice', 'claire'], now.getTime()), []);
+  assert.deepEqual(await accounts.blockedPairs(2, names, now.getTime()), []);
+  assert.deepEqual(await accounts.blockedPairs(1, names, now.getTime() + 86400000), []);
 });

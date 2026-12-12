@@ -1,4 +1,4 @@
-const migrations = [
+export const migrations = [
   `
     CREATE TABLE IF NOT EXISTS players (name TEXT PRIMARY KEY, salt TEXT NOT NULL, password TEXT NOT NULL, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, name TEXT NOT NULL REFERENCES players(name), expires INTEGER NOT NULL);
@@ -55,6 +55,28 @@ const migrations = [
     CREATE INDEX matches_by_day ON matches(day, a, b);
     CREATE INDEX team_pairs_by_day ON team_pairs(day, a, b);
   `,
+  `
+    ALTER TABLE players ADD COLUMN email TEXT COLLATE NOCASE;
+    CREATE UNIQUE INDEX players_email ON players(email) WHERE email IS NOT NULL;
+    ALTER TABLE players ADD COLUMN password_scheme TEXT NOT NULL DEFAULT 'scrypt'
+      CHECK (password_scheme IN ('scrypt', 'argon2id'));
+    ALTER TABLE players ADD COLUMN credentials_version INTEGER NOT NULL DEFAULT 0
+      CHECK (credentials_version >= 0);
+    ALTER TABLE sessions ADD COLUMN remember INTEGER NOT NULL DEFAULT 1
+      CHECK (remember IN (0, 1));
+    CREATE INDEX sessions_player ON sessions(name);
+    CREATE TABLE password_resets (
+      token TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL UNIQUE REFERENCES players(name),
+      email TEXT NOT NULL,
+      credentials_version INTEGER NOT NULL,
+      expires INTEGER NOT NULL
+    );
+  `,
+  `
+    ALTER TABLE players ADD COLUMN profile_version INTEGER NOT NULL DEFAULT 0
+      CHECK (profile_version >= 0);
+  `,
 ];
 
 export const ACCOUNTS_SCHEMA_VERSION = migrations.length;
@@ -67,7 +89,8 @@ export function migrate(store) {
     throw Error('Unsupported accounts database schema');
   if (version === ACCOUNTS_SCHEMA_VERSION) return;
 
-  store.transaction(() => {
+  db.exec('BEGIN IMMEDIATE');
+  try {
     const current = Number(db.prepare('PRAGMA user_version').get()?.user_version);
     if (!Number.isInteger(current) || current < version || current > ACCOUNTS_SCHEMA_VERSION)
       throw Error('Unsupported accounts database schema');
@@ -75,5 +98,9 @@ export function migrate(store) {
       db.exec(migrations[index]);
       db.exec(`PRAGMA user_version=${index + 1}`);
     }
-  });
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
 }

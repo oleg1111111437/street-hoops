@@ -131,7 +131,7 @@ test(
     t.after(async () => {
       transport.close();
       await new Promise((resolve) => http.close(resolve));
-      accounts.close();
+      await accounts.close();
     });
     await once(http, 'listening');
     const address = http.address();

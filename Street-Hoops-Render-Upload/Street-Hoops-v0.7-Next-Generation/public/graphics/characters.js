@@ -91,3 +91,18 @@ export function faceResource(id, hairStyle) {
     hair: Object.hasOwn(defaultHair, style) ? defaultHair[style] : defaultHair.regular,
   };
 }
+
+/**
+ * Preserve existing bespoke likenesses and accessories until their skinned
+ * replacements exist. A bought cosmetic must not silently become the base face.
+ * @param {{face?:string, hairStyle?:string, beard?:boolean, headband?:string, sleeve?:string}} palette
+ */
+export function usesBuiltInAthlete(palette) {
+  return (
+    !palette.face &&
+    !palette.beard &&
+    !palette.headband &&
+    !palette.sleeve &&
+    (!palette.hairStyle || palette.hairStyle === 'crop' || palette.hairStyle === 'bald')
+  );
+}

@@ -9,11 +9,11 @@ Date.now = () => wall() + offset;
 const faults = new Map();
 for (const name of /** @type {const} */ (['settle', 'settleTeam', 'finishSolo'])) {
   const persist = /** @type {(...args: any[]) => any} */ (Accounts.prototype[name]);
-  Accounts.prototype[name] = function (/** @type {any[]} */ ...args) {
+  Accounts.prototype[name] = async function (/** @type {any[]} */ ...args) {
     const fault = faults.get(name);
     if (!fault) return persist.apply(this, args);
     if (fault === 'after-commit') {
-      persist.apply(this, args);
+      await persist.apply(this, args);
       process.send?.({ type: 'fault', stage: fault, id: args[0] });
       throw Error('Fixture lost the committed receipt before delivery');
     }
@@ -23,7 +23,7 @@ for (const name of /** @type {const} */ (['settle', 'settleTeam', 'finishSolo'])
       return exec.call(this, sql);
     };
     try {
-      return persist.apply(this, args);
+      return await persist.apply(this, args);
     } finally {
       this.db.exec = exec;
       process.send?.({ type: 'fault', stage: fault, id: args[0] });

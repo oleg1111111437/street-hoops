@@ -6,7 +6,7 @@ import { DRILLS, DRILL_STRATEGIES, startDrill } from '../public/shared/training.
 import { createGame } from '../public/simulation.js';
 
 /**
- * @param {ReturnType<import('../accounts.mjs').Accounts['profile']>} profile
+ * @param {Awaited<ReturnType<import('../accounts.mjs').Accounts['profile']>>} profile
  * @param {unknown} kind
  * @param {any} index
  */

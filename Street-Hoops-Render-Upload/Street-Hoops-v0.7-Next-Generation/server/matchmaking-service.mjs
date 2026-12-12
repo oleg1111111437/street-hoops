@@ -7,23 +7,28 @@ import { TEAM_COUNT } from '../public/shared/game/roster.js';
  * @param {Pick<Economy,'matchmakingProfiles'|'blockedPairs'>} economy
  * @param {number} now
  * @param {(entry: Entry, found: number, needed: number) => void} reportSearch
- * @param {(entries: Entry[], size: number) => void} startRanked
+ * @param {(entries: Entry[], size: number) => void | Promise<void>} startRanked
  */
-export function matchQueuedPlayers(queue, economy, now, reportSearch, startRanked) {
+export async function matchQueuedPlayers(queue, economy, now, reportSearch, startRanked) {
   const entries = [...queue];
+  /** @param {Entry} entry */
+  const available = (entry) =>
+    entry.phase === 'queued' && !entry.peer.closed && entry.peer.available();
   for (const size of /** @type {const} */ ([1, 2])) {
-    const waiting = entries.filter(
-      (entry) =>
-        entry.phase === 'queued' &&
-        entry.size === size &&
-        !entry.peer.closed &&
-        entry.peer.available(),
-    );
+    const waiting = entries.filter((entry) => entry.size === size && available(entry));
+    if (!waiting.length) continue;
+    if (waiting.length === 1) {
+      reportSearch(waiting[0], 1, size * TEAM_COUNT);
+      continue;
+    }
     const byName = new Map(waiting.map((entry) => [entry.peer.account, entry]));
-    const data = economy.matchmakingProfiles([...byName.keys()], now);
+    const [data, pairs] = await Promise.all([
+      economy.matchmakingProfiles([...byName.keys()], now),
+      economy.blockedPairs(size, [...byName.keys()], now),
+    ]);
     /** @type {Map<string, Set<string>>} */
     const blocked = new Map();
-    for (const [first, second] of economy.blockedPairs(size, [...byName.keys()], now)) {
+    for (const [first, second] of pairs) {
       if (!blocked.has(first)) blocked.set(first, new Set());
       blocked.get(first)?.add(second);
     }
@@ -52,10 +57,10 @@ export function matchQueuedPlayers(queue, economy, now, reportSearch, startRanke
       );
     };
     for (let a of waiting) {
-      if (a.phase !== 'queued') continue;
+      if (!available(a)) continue;
       let sa = profileFor(a),
         choices = waiting
-          .filter((b) => b !== a && b.phase === 'queued' && compatible(a, b))
+          .filter((b) => b !== a && available(b) && compatible(a, b))
           .sort(
             (x, y) =>
               Math.abs(rating(profileFor(x)) - rating(sa)) -
@@ -69,14 +74,14 @@ export function matchQueuedPlayers(queue, economy, now, reportSearch, startRanke
         /** @param {Entry} entry */
         const mate = (entry) => {
           const candidate = byName.get(entry.partner);
-          return candidate?.phase === 'queued' && candidate.partner === entry.peer.account
+          return candidate && available(candidate) && candidate.partner === entry.peer.account
             ? candidate
             : null;
         };
         /** @param {Entry} entry @param {Entry} candidate */
         const canMate = (entry, candidate) =>
           entry !== candidate &&
-          candidate.phase === 'queued' &&
+          available(candidate) &&
           ((!entry.partner && !candidate.partner) || mate(entry) === candidate);
         const preferred = mate(a);
         const mates = a.partner
@@ -120,7 +125,7 @@ export function matchQueuedPlayers(queue, economy, now, reportSearch, startRanke
           opp = sorted.filter((r) => r !== a && r !== mate);
         chosen = [a, opp[0], mate, opp[1]];
       }
-      startRanked(chosen, size);
+      if (chosen.every(available)) await startRanked(chosen, size);
     }
   }
 }

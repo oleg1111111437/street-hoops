@@ -34,8 +34,14 @@ export type OnlineContext = View & {
 };
 export type AccountContext = ProfileView & {
   offline: boolean;
-  signIn: (route: string, name: string, password: string) => Promise<boolean>;
+  identity: ReturnType<typeof import('../account.js').createAccount>;
+  signIn: (route: string, credentials: import('../account.js').SignInInput) => Promise<boolean>;
   signOut: () => Promise<boolean>;
+  changeCredentials: (
+    route: 'email' | 'password',
+    body: Record<string, string>,
+  ) => Promise<boolean>;
+  resetPassword: (token: string, password: string) => Promise<boolean>;
   updateAccount: AccountUpdate;
   startQuickplay: () => Promise<void>;
   afterAuth: (() => void) | null;

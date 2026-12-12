@@ -59,7 +59,7 @@ function legacyTable(result) {
 
 export class Settlements {
   /**
-   * @param {import('./sqlite-repository.mjs').SQLiteAccountsRepository} store
+   * @param {import('./sql-repository.mjs').SQLAccountsRepository} store
    * @param {import('./profiles.mjs').PlayerProfiles} profiles
    */
   constructor(store, profiles) {
@@ -70,73 +70,77 @@ export class Settlements {
   }
 
   /** @param {ResultPayload} result @param {ReplayTicket} [replay] */
-  stage(result, replay) {
+  async stage(result, replay) {
     const payload = encode(result);
-    let prior = this.store.settlement(result.id);
+    let prior = await this.store.settlement(result.id);
     if (!prior && replay) {
-      this.store.transaction(() => {
-        this.store.stageSettlement(result.id, payload, new Date().toISOString());
-        if (this.store.settlement(result.id)?.payload !== payload)
+      await this.store.transaction(async () => {
+        await this.store.stageSettlement(result.id, payload, new Date().toISOString());
+        if ((await this.store.settlement(result.id))?.payload !== payload)
           throw Error('Conflicting result ID');
-        this.store.pruneReplays(Date.now() - RESULT_REPLAY_WINDOW);
+        await this.store.pruneReplays(Date.now() - RESULT_REPLAY_WINDOW);
         const { code, tokens, start, finalState } = replay;
-        this.store.stageReplay(result.id, code, {
+        await this.store.stageReplay(result.id, code, {
           tokens: tokens.map(tokenHash),
           start,
           finalState,
         });
       });
-      prior = this.store.settlement(result.id);
+      prior = await this.store.settlement(result.id);
     } else if (!prior) {
-      this.store.stageSettlement(result.id, payload, new Date().toISOString());
-      prior = this.store.settlement(result.id);
+      await this.store.stageSettlement(result.id, payload, new Date().toISOString());
+      prior = await this.store.settlement(result.id);
     }
     if (!prior || prior.payload !== payload) throw Error('Conflicting result ID');
     return prior;
   }
 
   /** @param {ResultPayload} result */
-  settle(result) {
-    if (!this.store.settlement(result.id)) {
-      const legacy = this.store.readResult(legacyTable(result), result.id);
+  async settle(result) {
+    if (!(await this.store.settlement(result.id))) {
+      const legacy = await this.store.readResult(legacyTable(result), result.id);
       if (legacy) return result.kind === 'ranked' ? legacy : [legacy];
     }
-    const staged = this.stage(result);
+    const staged = await this.stage(result);
     const receipt =
       staged.receipt ??
-      this.store.transaction(() => {
-        const pending = this.store.settlement(result.id);
+      (await this.store.transaction(async () => {
+        const pending = await this.store.settlement(result.id);
         if (!pending) throw Error('Pending result missing');
         if (pending.receipt) return pending.receipt;
         if (pending.rulesVersion !== 1) throw Error('Unsupported result rules version');
         const at = new Date(pending.occurredAt);
         const entries =
-          result.kind === 'ranked' ? this.ranked.apply(result, at) : [this.solo.apply(result, at)];
-        entries.forEach((entry, index) =>
-          this.store.recordCurrency('match', result.id, result.names[index], entry.coins),
-        );
-        this.store.commitSettlement(result.id, entries);
+          result.kind === 'ranked'
+            ? await this.ranked.apply(result, at)
+            : [await this.solo.apply(result, at)];
+        for (const [index, entry] of entries.entries())
+          await this.store.recordCurrency('match', result.id, result.names[index], entry.coins);
+        await this.store.commitSettlement(result.id, entries);
         return entries;
-      });
+      }));
     return this.withProfiles(result, receipt);
   }
 
   /** @template T @param {ResultPayload} result @param {T[]} receipt */
-  withProfiles(result, receipt) {
-    return receipt.map((entry, index) => ({
-      ...entry,
-      profile: this.profiles.profile(result.names[index]),
-    }));
+  async withProfiles(result, receipt) {
+    const entries = [];
+    for (const [index, entry] of receipt.entries())
+      entries.push({
+        ...entry,
+        profile: await this.profiles.profile(result.names[index]),
+      });
+    return entries;
   }
 
-  recover() {
-    this.store.pruneReplays(Date.now() - RESULT_REPLAY_WINDOW);
-    for (const result of this.store.pendingSettlements()) this.settle(result);
+  async recover() {
+    await this.store.pruneReplays(Date.now() - RESULT_REPLAY_WINDOW);
+    for (const result of await this.store.pendingSettlements()) await this.settle(result);
   }
 
   /** @param {string} code @param {string} account @param {string} token @param {number} since */
-  replay(code, account, token, since) {
-    for (const row of this.store.replays(code, since)) {
+  async replay(code, account, token, since) {
+    for (const row of await this.store.replays(code, since)) {
       const payload = /** @type {ResultPayload} */ (JSON.parse(String(row.payload)));
       const wire = JSON.parse(String(row.wire));
       const id = payload.names.indexOf(account);
@@ -146,7 +150,7 @@ export class Settlements {
           id,
           start: wire.start,
           finalState: wire.finalState,
-          receipt: this.withProfiles(payload, JSON.parse(String(row.receipt))),
+          receipt: await this.withProfiles(payload, JSON.parse(String(row.receipt))),
         };
     }
   }

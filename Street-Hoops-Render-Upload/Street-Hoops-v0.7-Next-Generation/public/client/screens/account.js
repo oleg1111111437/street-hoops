@@ -1,75 +1,213 @@
-import { button } from './ui.js';
-import { field } from './ui.js';
-import { esc, messageOf, runScreenAction } from './ui.js';
+import { button, field, esc, messageOf, runScreenAction } from './ui.js';
 import { spent, BUILD_BUDGET, ARCHETYPES, ATTRS } from '../../progress.js';
 
 /** @param {import('./types.js').AccountContext} ctx */
 export function createAccountScreen(ctx) {
-  function openAccount(autoQueue = false, message = '') {
-    autoQueue = autoQueue === true;
-    if (ctx.offline) {
-      ctx.showModal(
-        'account',
-        '<h2>ONLINE ACCOUNT</h2><p>Open the hosted game website to register or sign in. The standalone file supports free practice and offline CPU matches.</p>',
-      );
-      return;
-    }
-    if (ctx.account) {
-      if (autoQueue) {
-        ctx.startQuickplay();
-        return;
+  let wantsQueue = false;
+  /** @type {(() => void)|null} */
+  let continuation = null;
+  /** @type {string|null} */
+  let resetToken = null;
+
+  /** A real form supports Enter, autofill and the browser's own password manager. */
+  /** @param {() => boolean} active @param {string} pending @param {() => Promise<void>} action */
+  function bindForm(active, pending, action) {
+    const form = /** @type {HTMLFormElement} */ (ctx.$('accountForm'));
+    const status = ctx.$('accountStatus');
+    const controls = /** @type {NodeListOf<HTMLButtonElement>} */ (
+      ctx.content.querySelectorAll('button')
+    );
+    let busy = false;
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      if (busy || !form.reportValidity()) return;
+      busy = true;
+      form.setAttribute('aria-busy', 'true');
+      controls.forEach((control) => (control.disabled = true));
+      status.textContent = pending;
+      try {
+        await action();
+      } catch (error) {
+        if (active()) status.textContent = messageOf(error);
+      } finally {
+        busy = false;
+        form.removeAttribute('aria-busy');
+        controls.forEach((control) => (control.disabled = false));
       }
+    };
+  }
+
+  /** @param {string} [message] */
+  function profileScreen(message = '') {
+    if (!ctx.account) return;
+    const active = ctx.showModal(
+      'account',
+      `<div lang="es"><div class="eyebrow">CUENTA DE JUGADOR</div><h2>${esc(ctx.account.name)}</h2><p>${esc(ctx.account.division)} · ${ctx.account.rp} RP · ${ctx.account.hc} HC</p><p>Tu jugador, historia, entrenamiento, rangos, inventario y ajustes se guardan en este servidor.</p><p>Correo: <strong>${esc(ctx.identity.details?.email || 'Todavía no has añadido un correo')}</strong></p><p class="note">${ctx.identity.details?.email ? 'Este es el correo asociado a tu cuenta.' : 'Las cuentas anteriores conservan su progreso. Añade un correo para poder recuperar el acceso.'}</p><p id="accountStatus" role="status" aria-live="polite">${esc(message)}</p><button id="editEmail" class="mode" type="button">${ctx.identity.details?.email ? 'CAMBIAR CORREO' : 'AÑADIR CORREO'}</button><button id="changePassword" class="mode" type="button">CAMBIAR CONTRASEÑA</button><button id="signOut" class="mode" type="button">CERRAR SESIÓN</button></div>`,
+    );
+    ctx.$('editEmail').onclick = () => credentialScreen('email');
+    ctx.$('changePassword').onclick = () => credentialScreen('password');
+    const signOut = button('signOut');
+    signOut.onclick = async () => {
+      if (signOut.disabled) return;
+      signOut.disabled = true;
+      try {
+        if ((await ctx.signOut()) && active()) accessScreen('login', 'Has cerrado la sesión.');
+      } catch (error) {
+        if (active()) ctx.$('accountStatus').textContent = messageOf(error);
+      } finally {
+        signOut.disabled = false;
+      }
+    };
+  }
+
+  /** @param {'login'|'register'} mode @param {string} [message] */
+  function accessScreen(mode, message = '') {
+    const registering = mode === 'register';
+    const active = ctx.showModal(
+      'account',
+      `<div lang="es"><div class="eyebrow">TU CUENTA DE STREET HOOPS</div><h2>${registering ? 'CREAR CUENTA' : 'INICIAR SESIÓN'}</h2><p>${wantsQueue ? 'Entra para buscar un partido Ranked.' : 'Usa la misma cuenta para recuperar tu progreso en otro navegador o dispositivo.'}</p><form id="accountForm" method="post" action="/api/account/${mode}" autocomplete="on"><label for="accountName">${registering ? 'NOMBRE DE USUARIO' : 'USUARIO O CORREO'}</label><input id="accountName" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="${registering ? 24 : 254}" ${registering ? 'minlength="3" pattern="[a-zA-Z0-9_]{3,24}" title="Entre 3 y 24 letras, números o guion bajo" placeholder="Tu nombre de jugador"' : 'placeholder="Tu usuario o correo"'}>${registering ? '<label for="accountEmail">CORREO ELECTRÓNICO</label><input id="accountEmail" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" required maxlength="254" placeholder="tu@correo.com">' : ''}<label for="accountPassword">CONTRASEÑA</label><input id="accountPassword" name="password" type="password" autocomplete="${registering ? 'new-password' : 'current-password'}" required minlength="8" maxlength="128" placeholder="Entre 8 y 128 caracteres"><label for="accountRemember"><input id="accountRemember" name="remember" type="checkbox" style="width:auto"> Recordarme en este dispositivo durante 30 días</label><p class="note">${registering ? 'Elige una contraseña única. Tu navegador puede guardarla por ti.' : 'Si no marcas Recordarme, la sesión será temporal.'}</p><p id="accountStatus" role="status" aria-live="polite">${esc(message)}</p><button id="${registering ? 'register' : 'signIn'}" class="primary" type="submit">${registering ? 'CREAR CUENTA' : 'ENTRAR'}${wantsQueue ? ' Y JUGAR' : ''}</button></form><button id="${registering ? 'showLogin' : 'showRegister'}" class="mode" type="button">${registering ? 'YA TENGO UNA CUENTA' : 'CREAR UNA CUENTA NUEVA'}</button>${registering ? '' : '<button id="forgotPassword" class="ghost" type="button">¿OLVIDASTE TU CONTRASEÑA?</button>'}</div>`,
+    );
+    ctx.$(registering ? 'showLogin' : 'showRegister').onclick = () =>
+      accessScreen(registering ? 'login' : 'register');
+    if (!registering) ctx.$('forgotPassword').onclick = recoveryScreen;
+    bindForm(active, registering ? 'Creando tu cuenta…' : 'Iniciando sesión…', async () => {
+      const name = field('accountName').value.trim();
+      const credentials = {
+        ...(registering
+          ? { name, email: field('accountEmail').value.trim() }
+          : { identifier: name }),
+        password: field('accountPassword').value,
+        remember: /** @type {HTMLInputElement} */ (field('accountRemember')).checked,
+      };
+      if (!(await ctx.signIn(mode, credentials)) || !active()) return;
+      if (wantsQueue) await ctx.startQuickplay();
+      else if (continuation) {
+        const next = continuation;
+        continuation = null;
+        next();
+      } else ctx.openOnline();
+    });
+  }
+
+  function recoveryScreen() {
+    if (!ctx.identity.capabilities.recovery) {
       ctx.showModal(
         'account',
-        `<div class="eyebrow">PLAYER ACCOUNT</div><h2>${esc(ctx.account.name)}</h2><p>${esc(ctx.account.division)} · ${ctx.account.rp} RP · ${ctx.account.hc} HC</p><p>Season ${esc(ctx.account.season || 'Open ladder')} · ${ctx.account.placement} placements remaining</p><p>Your player, story, training, ranks and inventory are stored on this server.</p><button id="signOut" class="mode">SIGN OUT</button>`,
+        `<div lang="es"><h2>RECUPERAR CUENTA</h2><p>${ctx.identity.ready ? 'El envío de correos de recuperación todavía no está habilitado en este servidor.' : 'No se ha podido comprobar el servicio de recuperación. Vuelve a abrir la cuenta para intentarlo de nuevo.'}</p><p>No se ha enviado ningún correo. Tu cuenta y tu progreso se conservan.</p><button id="showLogin" class="mode" type="button">VOLVER AL INICIO DE SESIÓN</button></div>`,
       );
-      const signOut = button('signOut');
-      signOut.onclick = async () => {
-        signOut.disabled = true;
-        try {
-          if ((await ctx.signOut()) && signOut.isConnected) openAccount();
-        } catch (error) {
-          ctx.showToast(messageOf(error));
-        } finally {
-          signOut.disabled = false;
-        }
-      };
+      ctx.$('showLogin').onclick = () => accessScreen('login');
       return;
     }
     const active = ctx.showModal(
       'account',
-      `<div class="eyebrow">COMPETITIVE IDENTITY</div><h2>${autoQueue ? 'SIGN IN TO PLAY RANKED' : 'JOIN THE LEAGUE.'}</h2><p>${autoQueue ? 'Create your account once. After signing in, ranked matchmaking starts automatically.' : 'Your account keeps your rank, coins and inventory.'}</p><label>USERNAME<input id="accountName" maxlength="24" autocomplete="username" placeholder="3–24 letters, numbers or _"></label><label>PASSWORD<input id="accountPassword" type="password" maxlength="128" autocomplete="current-password" placeholder="At least 8 characters"></label><p class="note">Use a unique password. Public deployments require HTTPS.</p><p id="accountStatus" role="status" aria-live="polite">${esc(message)}</p><button class="primary" id="signIn">${autoQueue ? 'SIGN IN & PLAY' : 'SIGN IN'}</button><button class="mode" id="register">${autoQueue ? 'CREATE ACCOUNT & PLAY' : 'CREATE ACCOUNT'}</button>`,
+      `<div lang="es"><h2>RECUPERAR CONTRASEÑA</h2><p>Introduce el correo que añadiste a tu cuenta.</p><form id="accountForm" method="post" action="/api/account/password/forgot"><label for="accountEmail">CORREO ELECTRÓNICO</label><input id="accountEmail" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" required maxlength="254"><p id="accountStatus" role="status" aria-live="polite"></p><button id="sendRecovery" class="primary" type="submit">ENVIAR ENLACE</button></form><button id="showLogin" class="mode" type="button">VOLVER AL INICIO DE SESIÓN</button></div>`,
     );
-    const next = ctx.afterAuth;
+    ctx.$('showLogin').onclick = () => accessScreen('login');
+    bindForm(active, 'Solicitando recuperación…', async () => {
+      await ctx.identity.requestReset(field('accountEmail').value.trim());
+      if (active())
+        ctx.$('accountStatus').textContent =
+          'Si existe una cuenta con ese correo y el servicio de correo está disponible, recibirás un enlace de recuperación. Revisa también la carpeta de spam. Si no llega, inténtalo más tarde.';
+    });
+  }
+
+  /** @param {'email'|'password'} kind */
+  function credentialScreen(kind) {
+    const email = kind === 'email';
+    const active = ctx.showModal(
+      'account',
+      `<div lang="es"><h2>${email ? 'CORREO DE LA CUENTA' : 'CAMBIAR CONTRASEÑA'}</h2><form id="accountForm" method="post" action="/api/account/${kind}"><input type="text" name="username" autocomplete="username" value="${esc(ctx.identity.details?.name)}" readonly hidden>${email ? `<label for="accountEmail">CORREO ELECTRÓNICO</label><input id="accountEmail" name="email" type="email" autocomplete="email" required maxlength="254" value="${esc(ctx.identity.details?.email || '')}">` : ''}<label for="currentPassword">CONTRASEÑA ACTUAL</label><input id="currentPassword" name="currentPassword" type="password" autocomplete="current-password" required minlength="8" maxlength="128">${email ? '<p class="note">Confirma el cambio con tu contraseña actual. Esto no verifica la titularidad del correo.</p>' : '<label for="newPassword">NUEVA CONTRASEÑA</label><input id="newPassword" name="newPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128"><label for="confirmPassword">REPITE LA NUEVA CONTRASEÑA</label><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128"><p class="note">Al cambiar la contraseña se cerrarán las otras sesiones de tu cuenta.</p>'}<p id="accountStatus" role="status" aria-live="polite"></p><button id="saveCredentials" class="primary" type="submit">GUARDAR CAMBIOS</button></form><button id="accountBack" class="mode" type="button">VOLVER A MI CUENTA</button></div>`,
+    );
+    ctx.$('accountBack').onclick = () => profileScreen();
+    bindForm(active, 'Guardando cambios…', async () => {
+      const currentPassword = field('currentPassword').value;
+      if (!email && field('newPassword').value !== field('confirmPassword').value)
+        throw Error('Las contraseñas nuevas no coinciden.');
+      /** @type {Record<string, string>} */
+      const body = email
+        ? { currentPassword, email: field('accountEmail').value.trim() }
+        : { currentPassword, newPassword: field('newPassword').value };
+      if ((await ctx.changeCredentials(kind, body)) && active())
+        profileScreen(
+          email
+            ? 'Correo actualizado.'
+            : 'Contraseña actualizada. Las otras sesiones se han cerrado.',
+        );
+    });
+  }
+
+  /** @param {string} token */
+  function openReset(token) {
+    resetToken = token;
+    wantsQueue = false;
+    continuation = null;
     ctx.afterAuth = null;
-    const formStatus = ctx.$('accountStatus'),
-      buttons = [button('signIn'), button('register')];
-    for (let [id, route] of [
-      ['signIn', 'login'],
-      ['register', 'register'],
-    ])
-      ctx.$(id).onclick = async () => {
-        let name = field('accountName').value.trim(),
-          password = field('accountPassword').value;
-        if (!/^[a-zA-Z0-9_]{3,24}$/.test(name) || password.length < 8) {
-          formStatus.textContent =
-            'Use 3–24 letters, numbers or underscore and a password of at least 8 characters.';
-          return;
-        }
-        buttons.forEach((b) => (b.disabled = true));
-        formStatus.textContent = route === 'register' ? 'Creating your account…' : 'Signing in…';
-        try {
-          if ((await ctx.signIn(route, name, password)) && active()) {
-            if (autoQueue) ctx.startQuickplay();
-            else if (next) next();
-            else ctx.openOnline();
-          }
-        } catch (e) {
-          formStatus.textContent = messageOf(e);
-        } finally {
-          buttons.forEach((b) => (b.disabled = false));
-        }
-      };
+    if (ctx.offline) {
+      openAccount();
+      return;
+    }
+    if (!resetToken) {
+      ctx.showModal(
+        'account',
+        '<div lang="es"><h2>ENLACE NO VÁLIDO</h2><p>Solicita un nuevo enlace de recuperación.</p><button id="newRecovery" class="mode" type="button">RECUPERAR CUENTA</button></div>',
+      );
+      ctx.$('newRecovery').onclick = recoveryScreen;
+      return;
+    }
+    const active = ctx.showModal(
+      'account',
+      '<div lang="es"><h2>NUEVA CONTRASEÑA</h2><form id="accountForm" method="post" action="/api/account/password/reset"><label for="newPassword">NUEVA CONTRASEÑA</label><input id="newPassword" name="newPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128"><label for="confirmPassword">REPITE LA NUEVA CONTRASEÑA</label><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128"><p class="note">Las sesiones anteriores se cerrarán. Después podrás entrar con tu nueva contraseña.</p><p id="accountStatus" role="status" aria-live="polite"></p><button id="resetPassword" class="primary" type="submit">GUARDAR CONTRASEÑA</button></form><button id="showLogin" class="mode" type="button">VOLVER AL INICIO DE SESIÓN</button></div>',
+    );
+    ctx.$('showLogin').onclick = () => {
+      resetToken = null;
+      accessScreen('login');
+    };
+    bindForm(active, 'Guardando contraseña…', async () => {
+      if (!resetToken) throw Error('Solicita un nuevo enlace de recuperación.');
+      if (field('newPassword').value !== field('confirmPassword').value)
+        throw Error('Las contraseñas nuevas no coinciden.');
+      if (await ctx.resetPassword(resetToken, field('newPassword').value)) {
+        resetToken = null;
+        if (active())
+          accessScreen('login', 'Contraseña actualizada. Entra con tu nueva contraseña.');
+      }
+    });
+  }
+
+  function openAccount(autoQueue = false, message = '') {
+    wantsQueue = autoQueue === true;
+    continuation = ctx.afterAuth;
+    ctx.afterAuth = null;
+    if (ctx.offline) {
+      ctx.showModal(
+        'account',
+        '<div lang="es"><h2>CUENTA EN LÍNEA</h2><p>Abre la web del juego para crear una cuenta o iniciar sesión. El archivo autónomo permite práctica libre y partidos contra la CPU.</p></div>',
+      );
+      return;
+    }
+    function showAccount() {
+      if (ctx.account && wantsQueue) void ctx.startQuickplay();
+      else if (ctx.account && continuation) {
+        const next = continuation;
+        continuation = null;
+        next();
+      } else if (ctx.account) profileScreen(message);
+      else accessScreen('login', message);
+    }
+    if (!ctx.identity.ready) {
+      const active = ctx.showModal(
+        'account',
+        '<div lang="es"><h2>TU CUENTA</h2><p role="status">Comprobando la sesión…</p></div>',
+      );
+      ctx.identity
+        .restore()
+        .then(() => {
+          if (active()) showAccount();
+        })
+        .catch((error) => {
+          if (active()) accessScreen('login', messageOf(error));
+        });
+    } else showAccount();
   }
 
   function showPlayer() {
@@ -114,5 +252,5 @@ export function createAccountScreen(ctx) {
         }),
     );
   }
-  return { openAccount, showPlayer };
+  return { openAccount, openReset, showPlayer };
 }

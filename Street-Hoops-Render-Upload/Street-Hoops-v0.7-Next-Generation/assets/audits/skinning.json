@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "sourceSha256": "9a0de9ac136cdf4182a3c2e208398b2c7fe25a9912633896b39fe2bd32a16f90",
+  "correctedSha256": "12a0bba63464efa4370cf9d72d2902f7750484efb76d38eeae02b098bbca09f8",
+  "garmentVertices": 2968,
+  "shoeVertices": 7324,
+  "garmentArmWeightBeforeMax": 0.6260769367218018,
+  "garmentArmWeightAfterMax": 0,
+  "garmentShoulderWeightAfterMax": 0.35,
+  "shoeShinWeightBeforeMax": 0.0817512795329094,
+  "shoeShinWeightAfterMax": 0,
+  "maxPackedWeightSumError": 4.470348358154297e-08,
+  "positionsUnchanged": true,
+  "materialsUnchanged": true,
+  "skeletonUnchanged": true,
+  "animationsUnchanged": true
+}

@@ -29,7 +29,7 @@ test('async password work is bounded and duplicate registration has one winner',
     /already exists/,
   );
   const signedIn = await accounts.login('same_test', 'local-test-password');
-  assert.equal(accounts.auth(signedIn.token), 'same_test');
+  assert.equal(await accounts.auth(signedIn.token), 'same_test');
   await assert.rejects(accounts.login('same_test', 'bad-test-password'), /Invalid credentials/);
 });
 
@@ -38,21 +38,21 @@ test('expired credentials cannot control an existing game or be reused', async (
   t.after(() => accounts.close());
   const services = createAccountServices(accounts);
   const { token } = await services.auth.login('expire_test', 'local-test-password', true);
-  const session = services.auth.sessionFor(token);
+  const session = await services.auth.sessionFor(token);
   assert.ok(session);
   const game = createGameService(services);
   const commands = createCommandRouter(game.commands);
   const events = /** @type {any[]} */ ([]);
   const peer = game.connect((event) => events.push(event));
-  commands(peer, { type: 'auth', token }, Date.now());
-  commands(peer, { type: 'solo', kind: 'training', index: 'three' }, Date.now());
+  await commands(peer, { type: 'auth', token }, Date.now());
+  await commands(peer, { type: 'solo', kind: 'training', index: 'three' }, Date.now());
   assert.equal(game.countRooms(), 1);
-  commands(peer, { type: 'input', input: { x: 1 } }, session.expires);
+  await commands(peer, { type: 'input', input: { x: 1 } }, session.expires);
   assert.equal(events.at(-1).code, 'INVALID_SESSION');
   assert.equal(game.countRooms(), 0);
   accounts.db.prepare('UPDATE sessions SET expires=?').run(Date.now() - 1);
-  assert.equal(accounts.auth(token), null);
-  commands(peer, { type: 'auth', token }, Date.now());
+  assert.equal(await accounts.auth(token), null);
+  await commands(peer, { type: 'auth', token }, Date.now());
   assert.match(events.at(-1).message, /expired/);
 });
 

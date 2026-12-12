@@ -3,10 +3,11 @@ import { renderScale } from '../performance.js';
 /** @typedef {ReturnType<typeof sceneDetail>} SceneDetail */
 
 // Only the density of decorative geometry changes with quality or backend.
-/** @param {string} quality @param {boolean} compact */
-export function sceneDetail(quality, compact) {
+/** @param {string} quality @param {boolean} compact @param {boolean} [skinnedAthletes] */
+export function sceneDetail(quality, compact, skinnedAthletes = false) {
   const low = quality === 'low';
   return {
+    skinnedAthletes,
     crowd: compact ? (low ? 6 : 14) : low ? 12 : quality === 'medium' ? 30 : Infinity,
     extraEffects: !low,
     rain: compact ? 8 : quality === 'ultra' ? 48 : 24,

@@ -2,6 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { Accounts } from '../accounts.mjs';
+import { TursoAccountsRepository } from './accounts/turso-repository.mjs';
 import { readServerConfig } from './config.mjs';
 import { loadReleaseInfo } from './release-info.mjs';
 import { createHttpRouter } from './http-router.mjs';
@@ -9,9 +10,12 @@ import { createAccountServices } from './account-services.mjs';
 import { createGameService } from './game-service.mjs';
 import { createMetrics } from './metrics.mjs';
 import { createWebSocketTransport } from './websocket.mjs';
+import { validateStorage } from './persistence-policy.mjs';
+import { createRecoveryMailer } from './recovery-mailer.mjs';
 
-/** @param {string} file */
-function openAccounts(file) {
+/** @param {string} file @param {ReturnType<typeof readServerConfig>} config */
+function openAccounts(file, config) {
+  if (config.storage === 'turso') return new Accounts(new TursoAccountsRepository(config.turso));
   if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
   return new Accounts(file);
 }
@@ -37,6 +41,7 @@ export function createServer({
   config = readServerConfig(),
   open = openAccounts,
   report = console.log,
+  sendRecovery = createRecoveryMailer(config),
 } = {}) {
   /** @type {ReturnType<typeof openResources> | undefined} */
   let starting;
@@ -72,10 +77,19 @@ export function createServer({
           for (const socket of sockets) socket.destroy();
         }, config.shutdownGraceMs).unref();
         transport?.close();
-        game?.flushSettlements();
+        await game?.drain();
         await closed;
       }
       await Promise.allSettled(requests);
+      await accounts?.flushRecovery();
+      // An in-flight HTTP logout/password change can revoke a peer and stage a
+      // result. Flush only after those requests and queued controls have drained.
+      await game?.drain();
+      const unsettled = await game?.flushSettlements();
+      if (unsettled?.unconfirmed)
+        report(
+          JSON.stringify({ event: 'shutdown-unconfirmed-results', count: unsettled.unconfirmed }),
+        );
     } finally {
       clearTimeout(force);
       const activeAccounts = accounts;
@@ -89,17 +103,19 @@ export function createServer({
         metrics = undefined;
         transport = undefined;
         game = undefined;
-        activeAccounts?.close();
+        await activeAccounts?.close();
       }
     }
   }
 
   async function openResources() {
+    validateStorage(config);
     const release = await loadReleaseInfo(config.builtWeb);
-    accounts = open(config.dbFile);
+    accounts = open(config.dbFile, config);
     try {
-      accounts.rolloverSeason();
-      accounts.recoverResults();
+      await accounts.ready;
+      await accounts.rolloverSeason();
+      await accounts.recoverResults();
       const accountServices = createAccountServices(accounts);
       game = createGameService(accountServices);
       const runningGame = game;
@@ -118,6 +134,18 @@ export function createServer({
         release,
         base: config.base,
         webBase: config.webBase,
+        secureCookies: config.secureCookies,
+        publicOrigin: config.publicOrigin,
+        sendRecovery: sendRecovery
+          ? async (message) => {
+              try {
+                await sendRecovery(message);
+              } catch {
+                report(JSON.stringify({ event: 'recovery-delivery-failed' }));
+                throw Error('Recovery delivery failed');
+              }
+            }
+          : null,
       });
       server = http.createServer((req, res) => {
         const request = route(req, res)
@@ -131,7 +159,7 @@ export function createServer({
         sockets.add(socket);
         socket.once('close', () => sockets.delete(socket));
       });
-      transport = createWebSocketTransport(game, metrics);
+      transport = createWebSocketTransport(game, metrics, { publicOrigin: config.publicOrigin });
       server.on('upgrade', transport.upgrade);
       server.requestTimeout = 15000;
       server.headersTimeout = 10000;

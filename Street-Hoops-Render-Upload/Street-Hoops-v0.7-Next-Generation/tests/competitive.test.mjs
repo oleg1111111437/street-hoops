@@ -34,38 +34,38 @@ test('account auth, reward transaction idempotency, purchase, persistent DB, cos
       a = new Accounts(file),
       x = await a.login('player_one', 'long-password', true),
       y = await a.login('player_two', 'long-password', true);
-    assert.equal(a.auth(x.token), 'player_one');
+    assert.equal(await a.auth(x.token), 'player_one');
     await assert.rejects(a.login('player_one', 'wrongpass'));
-    assert.throws(() => a.purchase('player_one', 'headband'));
+    await assert.rejects(async () => await a.purchase('player_one', 'headband'));
     assert.equal(
-      a.cosmetic('player_one', { jersey: '#ff0000', speed: 999 }).style.jersey,
+      (await a.cosmetic('player_one', { jersey: '#ff0000', speed: 999 })).style.jersey,
       '#ff0000',
     );
-    let r = a.settle('one', ['player_one', 'player_two'], 0, [11, 7]);
+    let r = await a.settle('one', ['player_one', 'player_two'], 0, [11, 7]);
     assert.equal(r[0].coins, 100);
     assert.equal(r[1].coins, 25);
     assert.equal(r[0].delta, 32);
-    assert.deepEqual(a.settle('one', ['player_one', 'player_two'], 0, [11, 7]), r);
-    assert.equal(a.get('player_one').hc, 100);
-    a.settle('two', ['player_one', 'player_two'], 0, [11, 5]);
-    let p = a.purchase('player_one', 'headband');
+    assert.deepEqual(await a.settle('one', ['player_one', 'player_two'], 0, [11, 7]), r);
+    assert.equal((await a.get('player_one')).hc, 100);
+    await a.settle('two', ['player_one', 'player_two'], 0, [11, 5]);
+    let p = await a.purchase('player_one', 'headband');
     assert.ok(p.inventory.includes('headband'));
     let hc = p.hc;
-    assert.equal(a.purchase('player_one', 'headband').hc, hc);
+    assert.equal((await a.purchase('player_one', 'headband')).hc, hc);
     assert.equal(p.style.headband, '#eee9df');
-    a.settle('three', ['player_one', 'player_two'], 0, [0, 0], { forfeit: true });
-    let after = a.get('player_one');
+    await a.settle('three', ['player_one', 'player_two'], 0, [0, 0], { forfeit: true });
+    let after = await a.get('player_one');
     assert.equal(after.hc, hc);
-    a.settle('four', ['player_one', 'player_two'], 0, [11, 0]);
-    assert.equal(a.get('player_one').rp, after.rp);
-    a.db.close();
+    await a.settle('four', ['player_one', 'player_two'], 0, [11, 0]);
+    assert.equal((await a.get('player_one')).rp, after.rp);
+    await a.close();
     let b = new Accounts(file);
-    assert.equal(b.auth(x.token), 'player_one');
-    assert.equal(b.profile('player_one').hc, hc);
-    assert.ok(b.profile('player_one').inventory.includes('headband'));
-    b.logout(x.token);
-    assert.equal(b.auth(x.token), null);
-    b.db.close();
+    assert.equal(await b.auth(x.token), 'player_one');
+    assert.equal((await b.profile('player_one')).hc, hc);
+    assert.ok((await b.profile('player_one')).inventory.includes('headband'));
+    await b.logout(x.token);
+    assert.equal(await b.auth(x.token), null);
+    await b.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -73,19 +73,19 @@ test('account auth, reward transaction idempotency, purchase, persistent DB, cos
 test('inactive player yields no currency; division ladder and cosmetic separation', async () => {
   let a = new Accounts(':memory:');
   for (let n of ['player_a', 'player_b']) await a.login(n, 'password123', true);
-  let r = a.settle('one', ['player_a', 'player_b'], 0, [11, 0], { active: [true, false] });
+  let r = await a.settle('one', ['player_a', 'player_b'], 0, [11, 0], { active: [true, false] });
   assert.equal(r[0].coins, 0);
   assert.equal(r[1].coins, 0);
   assert.equal(division(0), 'Bronze III');
   assert.equal(division(1700), 'Legend');
   assert.equal(appearance({ height: 300, speed: 900 }).height, undefined);
-  a.db.close();
+  await a.close();
 });
 test('monthly season rollover archives previous stats, resets RP and preserves inventory/coins', async () => {
   let { seasonFor } = await import('../accounts.mjs'),
     a = new Accounts(':memory:');
   await a.login('season_player', 'password123', true);
-  let p = a.get('season_player');
+  let p = await a.get('season_player');
   p.season = '2020-01';
   p.rp = 1500;
   p.peak = 1500;
@@ -93,8 +93,8 @@ test('monthly season rollover archives previous stats, resets RP and preserves i
   p.losses = 20;
   p.hc = 500;
   p.inventory = ['headband'];
-  a.save(p);
-  let current = a.profile(p.name);
+  await a.save(p);
+  let current = await a.profile(p.name);
   assert.equal(current.season, seasonFor().id);
   assert.equal(current.rp, 900);
   assert.equal(current.wins, 0);
@@ -102,6 +102,6 @@ test('monthly season rollover archives previous stats, resets RP and preserves i
   assert.ok(current.inventory.includes('headband'));
   assert.equal(current.seasonHistory[0].rp, 1500);
   assert.equal(current.seasonHistory[0].wins, 50);
-  assert.equal(a.profile(p.name).seasonHistory.length, 1);
-  a.db.close();
+  assert.equal((await a.profile(p.name)).seasonHistory.length, 1);
+  await a.close();
 });

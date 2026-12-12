@@ -78,6 +78,8 @@ for (const [file, edges] of graph) {
         }
       } else if (
         !(owner === 'server' && isBuiltin(specifier)) &&
+        !(file === 'server/accounts/passwords.mjs' && specifier === '@node-rs/argon2') &&
+        !(file === 'server/accounts/turso-repository.mjs' && specifier === '@libsql/client/http') &&
         !(file === 'server/websocket.mjs' && specifier === 'ws')
       ) {
         errors.push(`${file}: ${owner} cannot import ${specifier}`);

@@ -1,5 +1,6 @@
 import { WebSocket, WebSocketServer } from 'ws';
 import { acceptsOrigin } from './request-origin.mjs';
+import { readSessionCookie } from './session-cookie.mjs';
 import { LEGACY_PROTOCOL, SUPPORTED_PROTOCOLS, wireErrors } from '../public/shared/protocol.js';
 import { createCommandRouter } from './command-router.mjs';
 
@@ -24,7 +25,7 @@ const maxMessagesPerSecond = 140;
 export function createWebSocketTransport(
   game,
   metrics,
-  { pingEveryMs = 30000, pongTimeoutMs = 90000 } = {},
+  { pingEveryMs = 30000, pongTimeoutMs = 90000, publicOrigin = '' } = {},
 ) {
   const server = new WebSocketServer({
     noServer: true,
@@ -70,10 +71,12 @@ export function createWebSocketTransport(
    * @param {Buffer} head
    */
   function upgrade(req, stream, head) {
+    const cookieToken = readSessionCookie(req.headers.cookie);
     if (
       closing ||
       req.url !== '/ws' ||
-      !acceptsOrigin(req.headers.origin, req.headers.host) ||
+      !acceptsOrigin(req.headers.origin, req.headers.host, publicOrigin) ||
+      (cookieToken && (!req.headers.origin || req.headers['sec-fetch-site'] === 'cross-site')) ||
       req.headers['sec-websocket-version'] !== '13' ||
       connections.size >= maxConnections
     ) {
@@ -107,7 +110,7 @@ export function createWebSocketTransport(
         }
         client.send(packet.data);
       };
-      const peer = game.connect(transmit, available);
+      const peer = game.connect(transmit, available, cookieToken);
       let window = performance.now();
       let count = 0;
 
@@ -137,7 +140,9 @@ export function createWebSocketTransport(
           return;
         }
         try {
-          route(peer, JSON.parse(data.toString('utf8')), Date.now());
+          void Promise.resolve(route(peer, JSON.parse(data.toString('utf8')), Date.now())).catch(
+            () => transmit({ type: 'error', ...wireErrors.invalid }),
+          );
         } catch {
           transmit({ type: 'error', ...wireErrors.invalid });
         }

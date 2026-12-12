@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAccount } from '../public/client/account.js';
 import { createAudioCues } from '../public/client/audio-cues.js';
 import { normalizeInput } from '../public/client/input.js';
 import { createLocalRuntime } from '../public/client/local-runtime.js';
@@ -44,35 +43,6 @@ test('client storage persists values and retains them if browser writes become u
   assert.equal(values.get('sh-settings'), 'original');
   storage.removeItem('sh-appearance');
   assert.equal(storage.getItem('sh-appearance'), null);
-});
-
-test('an expired profile restore does not override an explicit login', async (t) => {
-  const values = new Map([['sh-account-token', 'previous']]);
-  const storage = /** @type {Storage} */ (
-    /** @type {unknown} */ ({
-      getItem: (/** @type {string} */ name) => values.get(name),
-      setItem: (/** @type {string} */ name, /** @type {string} */ value) => values.set(name, value),
-      removeItem: (/** @type {string} */ name) => values.delete(name),
-    })
-  );
-  /** @type {(value: Response) => void} */
-  let completeLogin = () => assert.fail('Expected a pending login');
-  t.mock.method(globalThis, 'fetch', (/** @type {string} */ route) =>
-    route === '/api/profile'
-      ? Promise.resolve(Response.json({ error: 'Expired' }, { status: 401 }))
-      : new Promise((resolve) => {
-          completeLogin = resolve;
-        }),
-  );
-  const identity = createAccount({ offline: false, storage, onChange() {} });
-  const restore = identity.restore();
-  const signingIn = identity.signIn('login', 'new_player', 'fixture_password');
-  await restore;
-  assert.equal(identity.profile, null);
-  completeLogin(Response.json({ token: 'updated', profile: { name: 'new_player' } }));
-  assert.equal(await signingIn, true);
-  assert.deepEqual(identity.profile, { name: 'new_player' });
-  assert.equal(values.get('sh-account-token'), 'updated');
 });
 
 test('an asynchronous response cannot reactivate a dismissed or replaced screen', () => {
@@ -218,8 +188,13 @@ test('audio consumes each current game event once and resets at an authoritative
   assert.deepEqual(sounds, ['green', 'score']);
 });
 
-/** @param {{handshakeMs?: number, url?: string|null}} [config] */
-function transportHarness({ handshakeMs = 50, url = 'ws://localhost/ws' } = {}) {
+/** @param {{handshakeMs?: number, url?: string|null, cookie?: boolean, account?: string}} [config] */
+function transportHarness({
+  handshakeMs = 50,
+  url = 'ws://localhost/ws',
+  cookie = false,
+  account = '',
+} = {}) {
   /** @type {{ readyState: number, send: (value: string) => void, close: () => void,
    * onmessage?: (event: MessageEvent) => void, onclose?: () => void }[]} */
   const sockets = [];
@@ -230,6 +205,8 @@ function transportHarness({ handshakeMs = 50, url = 'ws://localhost/ws' } = {}) 
   const transport = createTransport({
     url,
     token: () => '12'.repeat(32),
+    cookieAuth: () => cookie,
+    accountName: () => account,
     onReady: () => received.push('ready'),
     onDisconnect: () => received.push('disconnect'),
     onEvent: (event) => received.push(event.type),
@@ -297,4 +274,22 @@ test('transport distinguishes timeout, offline, cancellation and unsupported pro
   const offline = transportHarness({ url: null });
   await assert.rejects(offline.transport.connect(), { code: 'OFFLINE' });
   assert.equal(offline.sockets.length, 0);
+});
+
+test('cookie transport authenticates only after handshake and never sends a bearer token', async () => {
+  const { transport, sockets, commands } = transportHarness({ cookie: true, account: 'player' });
+  const ready = transport.connect();
+  const socket = sockets[0];
+  socket.onmessage?.(
+    new MessageEvent('message', { data: '{"type":"hello","protocol":3,"versions":[3,2]}' }),
+  );
+  assert.deepEqual(commands, [{ type: 'handshake', protocol: 3, inputCursor: true }]);
+  socket.onmessage?.(new MessageEvent('message', { data: '{"type":"handshake-ok","protocol":3}' }));
+  await ready;
+  assert.deepEqual(commands[1], { type: 'auth', cookie: true, account: 'player' });
+  assert.equal(
+    commands.some((command) => Object.hasOwn(command, 'token')),
+    false,
+  );
+  transport.close();
 });

@@ -5,7 +5,7 @@ import {
   wireErrors,
 } from '../public/shared/protocol.js';
 
-/** @template Peer @typedef {(peer: Peer, command: any, now: number) => void} Handler */
+/** @template Peer @typedef {(peer: Peer, command: any, now: number) => unknown} Handler */
 /**
  * @template {{protocol: number, transmit: (event: unknown) => void}} Peer
  * @param {{
@@ -29,6 +29,8 @@ export function createCommandRouter(handlers) {
   ]);
   /** @type {WeakSet<Peer>} */
   const started = new WeakSet();
+  /** @type {WeakSet<Peer>} */
+  const negotiated = new WeakSet();
 
   /** @param {Peer} peer @param {unknown} value @param {number} now */
   return (peer, value, now) => {
@@ -50,13 +52,23 @@ export function createCommandRouter(handlers) {
       } else {
         peer.protocol = command.protocol;
         started.add(peer);
+        negotiated.add(peer);
         peer.transmit({ type: 'handshake-ok', protocol: peer.protocol });
       }
       return;
     }
 
+    if (
+      command.type === 'auth' &&
+      'cookie' in command &&
+      command.cookie === true &&
+      !negotiated.has(peer)
+    ) {
+      peer.transmit({ type: 'error', ...wireErrors.invalid });
+      return;
+    }
     started.add(peer);
     const handler = commands.get(command.type) ?? handlers.inRoom;
-    handler(peer, command, now);
+    return handler(peer, command, now);
   };
 }

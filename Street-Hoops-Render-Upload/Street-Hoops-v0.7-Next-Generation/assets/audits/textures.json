@@ -1,0 +1,60 @@
+{
+  "originalBytes": 9205829,
+  "optimizedBytes": 7883839,
+  "originalGzipBytes": 4367512,
+  "optimizedGzipBytes": 3397905,
+  "textureChanges": [
+    {
+      "name": "look_u70kam.png",
+      "originalSize": [
+        2048,
+        2048
+      ],
+      "runtimeSize": [
+        512,
+        512
+      ],
+      "originalBytes": 216225,
+      "runtimeBytes": 63479
+    },
+    {
+      "name": "eyes_blackbrown.png",
+      "originalSize": [
+        1024,
+        1024
+      ],
+      "runtimeSize": [
+        256,
+        256
+      ],
+      "originalBytes": 286789,
+      "runtimeBytes": 53314
+    },
+    {
+      "name": "teeth_teeth_base.png",
+      "originalSize": [
+        2048,
+        2048
+      ],
+      "runtimeSize": [
+        256,
+        256
+      ],
+      "originalBytes": 665747,
+      "runtimeBytes": 104500
+    },
+    {
+      "name": "tongue_tongue01.jpg",
+      "originalSize": [
+        1024,
+        1024
+      ],
+      "runtimeSize": [
+        128,
+        128
+      ],
+      "originalBytes": 46643,
+      "runtimeBytes": 2614
+    }
+  ]
+}

@@ -1,19 +1,32 @@
 import { ConnectionError } from './transport.js';
 
-/** @param {{offline: boolean, token: () => string}} config */
-export function createApi({ offline, token }) {
-  /** @param {string} route @param {unknown} [body] */
-  return async function api(route, body) {
+const sessionActions = new Set([
+  'account/register',
+  'account/login',
+  'account/session',
+  'account/session/migrate',
+  'account/password/forgot',
+  'account/password/reset',
+]);
+
+/** @param {{offline: boolean, accountName?: () => string, onAccountChanged?: (expected: string) => void}} config */
+export function createApi({ offline, accountName = () => '', onAccountChanged = () => {} }) {
+  /** @param {string} route @param {unknown} [body] @param {{legacyToken?: string, accountName?: string}} [options] */
+  return async function api(route, body, options = {}) {
     if (offline)
       throw new ConnectionError('OFFLINE', 'Open the hosted game website to use online accounts.');
-    const credential = token();
+    const credential = options.legacyToken;
+    const expectedAccount = sessionActions.has(route) ? '' : (options.accountName ?? accountName());
     let res;
     try {
       res = await fetch('/api/' + route, {
         method: body === undefined ? 'GET' : 'POST',
+        credentials: 'same-origin',
+        ...(route === 'account/settings' ? { keepalive: true } : {}),
         headers: {
           'Content-Type': 'application/json',
           ...(credential ? { Authorization: 'Bearer ' + credential } : {}),
+          ...(expectedAccount ? { 'X-Account-Name': expectedAccount } : {}),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(20000),
@@ -36,9 +49,11 @@ export function createApi({ offline, token }) {
       );
     }
     if (!res.ok) {
+      const changed = res.status === 409 && data.code === 'ACCOUNT_CHANGED';
+      if (changed && expectedAccount) onAccountChanged(expectedAccount);
       throw Object.assign(
         new ConnectionError(
-          res.status === 401 ? 'INVALID_SESSION' : 'HTTP_ERROR',
+          changed ? 'ACCOUNT_CHANGED' : res.status === 401 ? 'INVALID_SESSION' : 'HTTP_ERROR',
           data.error || 'Server error',
         ),
         { status: res.status },

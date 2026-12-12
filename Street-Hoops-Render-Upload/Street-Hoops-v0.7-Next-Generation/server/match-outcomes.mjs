@@ -7,7 +7,7 @@ import { RESULT_REPLAY_WINDOW } from './accounts/settlements.mjs';
  * @typedef {ReplayTicket & {
  *   payload: ResultPayload,
  *   phase: 'unconfirmed'|'settlement-pending'|'closed',
- *   receipt: ReturnType<typeof persistResult>|null,
+ *   receipt: Awaited<ReturnType<typeof persistResult>>|null,
  *   retryAt: number,
  *   delay: number,
  *   expires: number,
@@ -19,7 +19,7 @@ const RETRY_MIN_DELAY = 250;
 const RETRY_MAX_DELAY = 5000;
 
 /** @param {Economy} economy @param {ResultPayload} result */
-function persistResult(economy, result) {
+async function persistResult(economy, result) {
   if (result.kind === 'ranked') {
     const { id, names, winner, score, forfeit, active, leavers } = result;
     return result.teamSize === 2
@@ -27,7 +27,9 @@ function persistResult(economy, result) {
       : economy.settle(id, names, winner, score, { forfeit, active, leavers });
   }
   const { id, names, kind, index, summary, passed, stats, grade, engaged } = result;
-  return [economy.finishSolo(id, names[0], kind, index, summary, passed, stats, grade, engaged)];
+  return [
+    await economy.finishSolo(id, names[0], kind, index, summary, passed, stats, grade, engaged),
+  ];
 }
 
 /** @param {Economy} economy @param {(outcome: Outcome) => void} notify */
@@ -36,21 +38,23 @@ export function createMatchOutcomes(economy, notify) {
   const pending = new Map();
   /** @type {Map<string, Outcome>} */
   const closed = new Map();
+  /** @type {WeakMap<Outcome, Promise<void>>} */
+  const inFlight = new WeakMap();
 
   /** @param {Outcome} outcome @param {number} now */
-  function attempt(outcome, now) {
+  async function persist(outcome, now) {
     try {
       if (outcome.phase === 'unconfirmed') {
         const { code, tokens, start, finalState } = outcome;
-        economy.stageResult(outcome.payload, { code, tokens, start, finalState });
+        await economy.stageResult(outcome.payload, { code, tokens, start, finalState });
         outcome.phase = 'settlement-pending';
       }
-      outcome.receipt = persistResult(economy, outcome.payload);
+      outcome.receipt = await persistResult(economy, outcome.payload);
     } catch {
       if (outcome.delay !== RETRY_MAX_DELAY) {
         console.error(JSON.stringify({ event: 'settlement-pending', phase: outcome.phase }));
       }
-      outcome.retryAt = now + outcome.delay;
+      outcome.retryAt = Math.max(now, Date.now()) + outcome.delay;
       outcome.delay = Math.min(outcome.delay * 2, RETRY_MAX_DELAY);
       if (outcome.phase === 'settlement-pending') notify(outcome);
       return;
@@ -58,13 +62,28 @@ export function createMatchOutcomes(economy, notify) {
 
     pending.delete(outcome.code);
     outcome.phase = 'closed';
-    outcome.expires = now + RESULT_REPLAY_WINDOW;
+    outcome.expires = Math.max(now, Date.now()) + RESULT_REPLAY_WINDOW;
     closed.set(outcome.code, outcome);
     if (closed.size > CLOSED_RESULT_LIMIT) {
       const oldest = closed.keys().next();
       if (!oldest.done) closed.delete(oldest.value);
     }
     notify(outcome);
+  }
+
+  /** @param {Outcome} outcome @param {number} now */
+  function attempt(outcome, now) {
+    const active = inFlight.get(outcome);
+    if (active) return active;
+    const work = persist(outcome, now)
+      .catch(() => {
+        // Transport notification errors must never turn a committed result into
+        // another award or escape from the non-blocking simulation loop.
+        console.error(JSON.stringify({ event: 'result-delivery-error' }));
+      })
+      .finally(() => inFlight.delete(outcome));
+    inFlight.set(outcome, work);
+    return work;
   }
 
   return {
@@ -94,17 +113,22 @@ export function createMatchOutcomes(economy, notify) {
         expires: 0,
       };
       pending.set(ticket.code, outcome);
-      attempt(outcome, now);
+      void attempt(outcome, now);
     },
     /** @param {number} now */
     retry(now) {
       for (const outcome of pending.values()) {
-        if (outcome.retryAt <= now) attempt(outcome, now);
+        if (outcome.retryAt <= now) void attempt(outcome, now);
       }
     },
     /** @param {number} now */
-    flush(now) {
-      for (const outcome of pending.values()) attempt(outcome, now);
+    async flush(now) {
+      await Promise.all([...pending.values()].map((outcome) => attempt(outcome, now)));
+      return {
+        pending: pending.size,
+        unconfirmed: [...pending.values()].filter((outcome) => outcome.phase === 'unconfirmed')
+          .length,
+      };
     },
     /** @param {number} now */
     sweep(now) {
