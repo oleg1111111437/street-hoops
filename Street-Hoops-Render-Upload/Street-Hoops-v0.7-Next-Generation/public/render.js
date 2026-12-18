@@ -84,8 +84,8 @@ export class Renderer {
     this.scene.observeEvents(state);
   }
 
-  /** @param {Parameters<SceneBuilder['build']>[0]} state @param {readonly Record<string, unknown>[]} [styles] */
-  render(state, local = 0, styles = []) {
+  /** @param {Parameters<SceneBuilder['build']>[0]} state @param {readonly Record<string, unknown>[]} [styles] @param {import('./graphics/camera.js').CameraPreview|null} [replayCamera] */
+  render(state, local = 0, styles = [], replayCamera = null) {
     if (!this.backend) return;
     const frame = this.scene.build(
       state,
@@ -103,7 +103,7 @@ export class Renderer {
       frame.team,
       frame.court.neighborhood,
       this.yaw,
-      this.preview,
+      replayCamera ?? this.preview,
       performance.now(),
     );
     this.backend.render(frame, camera, this.quality, this.adaptiveScale);

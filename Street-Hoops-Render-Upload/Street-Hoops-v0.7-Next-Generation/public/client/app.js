@@ -28,6 +28,7 @@ import { MOVES, heldBall, localToWorld } from '../motion.js';
 import { appearance } from '../competitive.js';
 import { createInputBuffer } from './input.js';
 import { createLocalRuntime } from './local-runtime.js';
+import { createInstantReplay } from './instant-replay.js';
 import { createSnapshotView } from './snapshot-view.js';
 import { createAudioCues } from './audio-cues.js';
 import { createAudioOutput } from './audio-output.js';
@@ -122,6 +123,22 @@ let drag = null;
 let frameCount = 0;
 const localRuntime = createLocalRuntime();
 const snapshotView = createSnapshotView();
+const replay = createInstantReplay();
+const replayOverlay = $('replayOverlay');
+let replayShowing = false;
+function hideReplay() {
+  replay.skip();
+  replayOverlay.hidden = true;
+  document.body.classList.remove('replay-active');
+  replayShowing = false;
+}
+function skipReplay() {
+  hideReplay();
+  localRuntime.reset();
+  keys.clear();
+  canvas.focus({ preventScroll: true });
+}
+$('skipReplay').onclick = skipReplay;
 const audioCues = createAudioCues(sound);
 const offline = !['http:', 'https:'].includes(location.protocol);
 let recoveryToken = offline
@@ -182,6 +199,7 @@ function showToast(msg) {
 }
 /** @param {string} kind @param {string} html */
 function showModal(kind, html) {
+  hideReplay();
   const active = navigation.open(kind);
   pendingBind = null;
   document.body.classList.toggle(
@@ -254,6 +272,8 @@ function setMode(m, s, id = 0) {
   labPulse = '';
   labTicks = 0;
   snapshotView.reset();
+  hideReplay();
+  replay.reset(s);
   renderer.resetEvents(s);
   audioCues.reset(s);
   resultShown = false;
@@ -471,6 +491,8 @@ function onMessage(m, protocol) {
     if (transition === 'ignore') return;
     if (transition === 'refresh') {
       state = m.state;
+      hideReplay();
+      replay.reset(state);
       audioCues.reset(state);
       renderer.resetEvents(state);
       $('net').textContent = 'ONLINE';
@@ -501,7 +523,8 @@ function onMessage(m, protocol) {
   if (m.type === 'solo-result') {
     soloReward = m;
     identity.acceptProfile(m.profile);
-    soloScreen.showSoloResult();
+    if (soloCurrent?.kind !== 'story' || (state.phase === 'over' && !replay.active))
+      soloScreen.showSoloResult();
     return;
   }
   if (m.type === 'reward') {
@@ -509,17 +532,19 @@ function onMessage(m, protocol) {
     identity.acceptProfile(m.profile);
     if (mode === 'online' && state.phase === 'over') {
       resultShown = false;
-      hudScreen.showResults();
+      if (!replay.active) hudScreen.showResults();
     }
     return;
   }
   if (m.type === 'state') {
     if (!match.accepts(m, protocol)) return;
     state = m.state;
+    replay.record(state, performance.now(), true, !settings.reducedMotion && !!modal.hidden);
     audioCues.observe(state);
     renderer.observeEvents(state);
     if (m.drill) soloDrill = m.drill;
-    if (mode === 'online' && match.session && state.phase === 'over') hudScreen.showResults();
+    if (mode === 'online' && match.session && state.phase === 'over' && !replay.active)
+      hudScreen.showResults();
     return;
   }
   if (m.type === 'ended') {
@@ -904,6 +929,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (dialogFocus.trap(e)) return;
+  if (replay.active) {
+    if (e.code === 'Enter' || e.code === 'Escape') skipReplay();
+    e.preventDefault();
+    return;
+  }
   if (e.code === 'Escape') {
     if (!modal.hidden) {
       if (queue.current && navigation.kind === 'quick-search') onlineScreen.minimizeSearch();
@@ -925,7 +955,10 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => keys.release(e.code));
 window.addEventListener('blur', () => keys.clear());
-document.addEventListener('visibilitychange', () => keys.clear());
+document.addEventListener('visibilitychange', () => {
+  keys.clear();
+  if (document.hidden) hideReplay();
+});
 window.addEventListener('resize', () => {
   renderer.resize();
   settingsScreen.updateResolutionStatus();
@@ -990,11 +1023,12 @@ function advanceFrame(now, raw) {
     state.ball.z = z;
     state.ball.y = v[1];
   } else if (mode === 'online') {
+    // Network deadlines are authoritative; never pause the room for a replay.
     if (now - lastInputSent > 1000 / 30) {
       lastInputSent = now;
-      send(match.inputCommand(input()));
+      send(match.inputCommand(replay.active ? blankInput() : input()));
     }
-  } else if (modal.hidden) {
+  } else if (modal.hidden && !replay.active) {
     diag.dropped += localRuntime.advance(
       state,
       raw,
@@ -1004,10 +1038,15 @@ function advanceFrame(now, raw) {
         if (labTicks > 0) labTicks--;
         audioCues.observe(state);
         renderer.observeEvents(state);
+        replay.record(state, now, false, !settings.reducedMotion && mode !== 'lab');
       },
     );
   } else localRuntime.reset();
-  if (mode !== 'menu' && (now - lastHud >= 33 || state.players[local]?.charging)) {
+  if (
+    mode !== 'menu' &&
+    !replay.active &&
+    (now - lastHud >= 33 || state.players[local]?.charging)
+  ) {
     lastHud = now;
     hudScreen.renderHud();
   }
@@ -1020,11 +1059,37 @@ function drawFrame() {
   const now = performance.now();
   let t = performance.now();
   try {
-    renderer.render(
-      mode === 'online' ? snapshotView.sample(state, local, now) : state,
-      local,
-      style,
-    );
+    const highlight =
+      mode !== 'menu' && modal.hidden && !settings.reducedMotion
+        ? replay.sample(now, state, mode === 'online')
+        : null;
+    if (highlight) {
+      if (!replayShowing) {
+        keys.clear();
+        replayShowing = true;
+        replayOverlay.hidden = false;
+        document.body.classList.add('replay-active');
+      }
+      $('replayTitle').textContent = highlight.dunk
+        ? 'DUNK!'
+        : highlight.points === 3
+          ? 'THREE POINTER'
+          : 'BUCKET';
+      $('replayProgress').style.width = highlight.progress * 100 + '%';
+      renderer.render(highlight.state, local, style, highlight.camera);
+    } else {
+      if (replayShowing || replay.active) {
+        // Focus returns only if the replay's skip button had focus.
+        const focused = document.activeElement === $('skipReplay');
+        hideReplay();
+        if (focused && modal.hidden) canvas.focus({ preventScroll: true });
+      }
+      renderer.render(
+        mode === 'online' ? snapshotView.sample(state, local, now) : state,
+        local,
+        style,
+      );
+    }
   } catch (e) {
     diag.errors.push(String(messageOf(e)).slice(0, 200));
     diag.errors = diag.errors.slice(-5);
@@ -1073,6 +1138,8 @@ function startLab() {
   }
   $('labReset').onclick = () => {
     state = createGame({ ...localOptions(), practice: true });
+    hideReplay();
+    replay.reset(state);
     keys.clear();
     labPulse = '';
     labTicks = 0;
