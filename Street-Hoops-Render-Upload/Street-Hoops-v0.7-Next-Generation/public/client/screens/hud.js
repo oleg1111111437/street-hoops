@@ -1,5 +1,5 @@
 import { teamOf } from '../../simulation.js';
-import { shotWindow } from '../../shared/game/offense.js';
+import { canDunk, shotWindow } from '../../shared/game/offense.js';
 import { MAX_SHOT_CHARGE } from '../../shared/game/config.js';
 import { esc } from './ui.js';
 import { MOVES, movePhase } from '../../motion.js';
@@ -33,13 +33,18 @@ export function createHudScreen(ctx) {
     if (p.boostT > 0) ctx.$('takeover').style.width = (p.boostT / 12) * 100 + '%';
     ctx.$('possession').textContent =
       ctx.state.ball.owner === ctx.local
-        ? 'YOUR BALL'
+        ? canDunk(p) && ctx.state.phase === 'play'
+          ? 'DUNK RANGE · HOLD SHOOT, RELEASE GREEN'
+          : 'YOUR BALL'
         : ctx.state.ball.owner < 0
           ? 'LOOSE BALL'
           : teamOf(ctx.state.ball.owner) === teamOf(ctx.local)
             ? 'TEAM BALL · GET OPEN'
             : 'DEFEND THE BASKET';
     ctx.$('shotUI').hidden = !p.charging;
+    const dunkReady = ctx.state.ball.owner === ctx.local && canDunk(p);
+    ctx.$('shotUI').classList.toggle('dunk-ready', dunkReady);
+    ctx.$('shotType').textContent = dunkReady ? 'DUNK TIMING' : 'SHOT TIMING';
     const window = p.charging
       ? Object.hasOwn(p, 'shotWindow')
         ? Reflect.get(p, 'shotWindow')
