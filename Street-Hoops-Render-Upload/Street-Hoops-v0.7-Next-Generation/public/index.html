@@ -352,6 +352,11 @@
         </button>
       </div>
     </section>
+    <aside id="replayOverlay" hidden aria-label="Instant replay">
+      <div class="replay-label"><i></i><span>INSTANT REPLAY</span><strong id="replayTitle"></strong></div>
+      <button id="skipReplay" class="ghost">SKIP REPLAY <kbd>ENTER</kbd></button>
+      <div class="replay-track"><i id="replayProgress"></i></div>
+    </aside>
     <div id="modal" class="modal" hidden>
       <section class="panel" role="dialog" aria-modal="true" aria-label="Game menu" tabindex="-1">
         <button id="closeModal" class="close" aria-label="Close">×</button>
@@ -360,7 +365,7 @@
     </div>
     <div id="labPanel" hidden></div>
     <aside id="careerHud" hidden>
-      <small id="careerHudTitle"></small><strong id="careerHudDetail"></strong>
+      <small id="careerHudTitle"></small><strong id="careerHudDetail"></strong><small id="storySideChallenge" hidden></small>
     </aside>
     <button id="introSkip" hidden>SKIP INTRO</button>
     <aside id="queueBanner" hidden>

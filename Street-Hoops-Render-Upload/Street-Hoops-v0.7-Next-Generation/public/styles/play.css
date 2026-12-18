@@ -78,3 +78,14 @@
     bottom: 150px;
   }
 }
+
+#replayOverlay { position: fixed; inset: 0; z-index: 20; pointer-events: none; border-top: 40px solid #0a0c12; border-bottom: 48px solid #0a0c12; box-shadow: inset 0 0 100px #0005; }
+#replayOverlay[hidden] { display: none; }
+.replay-label { position: absolute; top: 16px; left: 22px; background: #101520ef; border-left: 4px solid #ff792b; color: #fff; padding: 11px 20px; display: grid; grid-template-columns: 9px auto; gap: 5px 10px; align-items: center; letter-spacing: .12em; font-weight: 800; font-size: 11px; }
+.replay-label i { width: 8px; height: 8px; border-radius: 50%; background: #ff792b; }
+.replay-label strong { grid-column: 2; font-size: clamp(18px, 3vw, 32px); line-height: 1.05; letter-spacing: -.03em; }
+#skipReplay { pointer-events: auto; position: absolute; right: 24px; bottom: -34px; min-height: 34px; color: white; }
+.replay-track { position: absolute; bottom: -4px; left: 0; right: 0; height: 4px; background: #ffffff33; }
+.replay-track i { display: block; height: 100%; background: #ff792b; width: 0; }
+body.replay-active #hud .bottomhud, body.replay-active #shotUI, body.replay-active #notice, body.replay-active #careerHud { visibility: hidden; }
+@media (max-width: 650px) { #replayOverlay { border-top-width: 20px; } .replay-label { top: 6px; left: 10px; } }

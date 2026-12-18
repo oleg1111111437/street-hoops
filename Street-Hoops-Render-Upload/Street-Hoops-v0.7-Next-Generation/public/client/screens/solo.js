@@ -8,6 +8,8 @@ import {
   storyAftermath,
   storyCourtArt,
   storyCourtside,
+  STORY_CHALLENGES,
+  storyChallenge,
   storyDialogue,
   storyMatchApproach,
   storyProgress,
@@ -112,7 +114,7 @@ export function createSoloScreen(ctx) {
         : 'Completed decisions stay with your story. Replay the match with your saved rule.';
     storyView(
       `<div class="story-topline"><button id="storyBack" class="ghost">${BACK_ICON} THE ROAD HOME</button><span>CHAPTER ${String(index + 1).padStart(2, '0')} / MATCH BRIEF</span></div><div class="story-brief-head"><span class="story-kicker">${esc(chapter.place)}</span><h2>${esc(chapter.name)}</h2><p>${esc(chapter.stakes)}</p></div>
-      <div class="story-brief-grid"><aside class="story-scout"><span class="story-kicker">KNOW YOUR RIVAL</span><h3>${esc(chapter.rival)}</h3><span class="story-scout-style">${esc(chapter.scout.style)}</span><p>${esc(chapter.scout.danger)}</p><div class="story-coach-note"><span>${esc(chapter.coach)} / GAME PLAN</span><p>${esc(chapter.scout.plan)}</p></div><div class="story-match-facts"><span><strong>${chapter.teamSize}V${chapter.teamSize}</strong>${chapter.teamSize === 2 ? 'You and Sol' : 'You and your rival'}</span><span><strong>FIRST TO ${DEFAULT_TARGET}</strong>Win by two</span><span><strong>${esc(ctx.THEMES[courtThemeId(chapter.map)].name)}</strong>Home court for this chapter</span></div></aside><section class="story-choices"><span class="story-kicker">${completed ? (replayApproach && !replayApproach.legacy ? 'YOUR SAVED APPROACH' : 'YOUR EARLIER RUN') : 'HOW WILL YOU ANSWER?'}</span><p class="story-choice-explainer">${completed ? 'Completed chapters keep their original result and first-clear rewards.' : 'Your approach changes who gets the ball after a basket. Both paths lead to the next chapter when you win.'}</p>${completed ? `<article class="story-saved-choice"><h3>${esc(replayApproach?.title || 'COMPLETED CHAPTER')}</h3><p>${esc(replayMessage)}</p><button id="replayStory" class="primary" ${replayApproach ? '' : 'disabled'}>${replayApproach ? 'REPLAY THIS MATCH' : 'REPLAY UNAVAILABLE'} ${FORWARD_ICON}</button></article>` : chapter.choices.map(([id, label, rule], choiceIndex) => `<button class="story-choice" data-choice="${esc(id)}"><span class="story-choice-index">0${choiceIndex + 1}</span><span><strong>${esc(chapter.approaches[id].title)}</strong><em>“${esc(label)}”</em><small>${esc(storyRule(rule).title)}</small><span class="story-choice-rule">${esc(storyRule(rule).detail)}</span></span><b aria-hidden="true">${FORWARD_ICON}</b></button>`).join('')}<button id="storyRewatch" class="ghost">REWATCH THE SCENE</button></section></div>`,
+      <div class="story-brief-grid"><aside class="story-scout"><span class="story-kicker">KNOW YOUR RIVAL</span><h3>${esc(chapter.rival)}</h3><span class="story-scout-style">${esc(chapter.scout.style)}</span><p>${esc(chapter.scout.danger)}</p><div class="story-coach-note"><span>${esc(chapter.coach)} / GAME PLAN</span><p>${esc(chapter.scout.plan)}</p></div><div class="story-side-brief"><small>OPTIONAL SIDE CHALLENGE</small><strong>${esc(STORY_CHALLENGES[index].title)}</strong><p>${esc(STORY_CHALLENGES[index].description)}</p></div><div class="story-match-facts"><span><strong>${chapter.teamSize}V${chapter.teamSize}</strong>${chapter.teamSize === 2 ? 'You and Sol' : 'You and your rival'}</span><span><strong>FIRST TO ${DEFAULT_TARGET}</strong>Win by two</span><span><strong>${esc(ctx.THEMES[courtThemeId(chapter.map)].name)}</strong>Home court for this chapter</span></div></aside><section class="story-choices"><span class="story-kicker">${completed ? (replayApproach && !replayApproach.legacy ? 'YOUR SAVED APPROACH' : 'YOUR EARLIER RUN') : 'HOW WILL YOU ANSWER?'}</span><p class="story-choice-explainer">${completed ? 'Completed chapters keep their original result and first-clear rewards.' : 'Your approach changes who gets the ball after a basket. Both paths lead to the next chapter when you win.'}</p>${completed ? `<article class="story-saved-choice"><h3>${esc(replayApproach?.title || 'COMPLETED CHAPTER')}</h3><p>${esc(replayMessage)}</p><button id="replayStory" class="primary" ${replayApproach ? '' : 'disabled'}>${replayApproach ? 'REPLAY THIS MATCH' : 'REPLAY UNAVAILABLE'} ${FORWARD_ICON}</button></article>` : chapter.choices.map(([id, label, rule], choiceIndex) => `<button class="story-choice" data-choice="${esc(id)}"><span class="story-choice-index">0${choiceIndex + 1}</span><span><strong>${esc(chapter.approaches[id].title)}</strong><em>“${esc(label)}”</em><small>${esc(storyRule(rule).title)}</small><span class="story-choice-rule">${esc(storyRule(rule).detail)}</span></span><b aria-hidden="true">${FORWARD_ICON}</b></button>`).join('')}<button id="storyRewatch" class="ghost">REWATCH THE SCENE</button></section></div>`,
       index,
     );
     ctx.$('storyBack').onclick = showStory;
@@ -214,8 +216,21 @@ export function createSoloScreen(ctx) {
       const message = `WIN · FIRST TO ${ctx.state.target} / ${chapter.coach}: ${storyCourtside(chapter, ctx.state)}`;
       if (title.textContent !== heading) title.textContent = heading;
       if (detail.textContent !== message) detail.textContent = message;
+      const challenge = storyChallenge(ctx.soloCurrent.index, ctx.state.players[0].stats);
+      const side = ctx.$('storySideChallenge');
+      side.hidden = !challenge;
+      if (challenge) {
+        const text = challenge.complete
+          ? 'SIDE CHALLENGE COMPLETE'
+          : challenge.progress
+              .map((g) => `${g.label}: ${Math.min(g.value, g.target)}/${g.target}`)
+              .join(' · ');
+        if (side.textContent !== text) side.textContent = text;
+        side.classList.toggle('complete', challenge.complete);
+      }
       return;
     }
+    ctx.$('storySideChallenge').hidden = true;
     const r = ctx.soloDrill;
     const d = DRILLS[ctx.soloCurrent.index];
     title.textContent = d.name;
@@ -243,11 +258,12 @@ export function createSoloScreen(ctx) {
         ctx.account?.progress?.choices?.[index],
         !!result.passed,
       );
+      const challenge = storyChallenge(index, ctx.state.players[0].stats);
       const finished = result.passed && index === CHAPTERS.length - 1;
       const canContinue = result.passed && index + 1 < CHAPTERS.length && canViewChapter(index + 1);
       ctx.showModal(
         'solo-result',
-        `<div class="story-shell story-result"><div class="story-kicker">CHAPTER ${String(index + 1).padStart(2, '0')} / ${esc(chapter.act)}</div><h2>${result.passed ? (finished ? 'HOME, AT LAST.' : result.first ? 'A PLACE EARNED.' : 'ONE MORE RUN.') : 'NOT THE LAST WORD.'}</h2><div class="story-result-score"><strong>${esc(result.summary)}</strong><span>${esc(result.grade)} GRADE · ${result.passed ? 'VICTORY' : 'DEFEAT'}</span></div><div class="story-result-story"><p>${esc(aftermath.text)}</p>${aftermath.note !== aftermath.text ? `<p class="story-result-note">${esc(aftermath.note)}</p>` : ''}</div><div class="career-metrics"><div><span>XP EARNED</span><strong>+${esc(result.xp)}</strong></div><div><span>HOOPS COINS</span><strong>+${esc(result.coins)}</strong></div><div><span>YOUR PLAYER</span><strong>${esc(ctx.account?.ovr ?? '—')} OVR</strong></div></div><div class="story-result-actions"><button id="soloNext" class="primary">${canContinue ? 'NEXT CHAPTER' : result.passed ? 'THE ROAD HOME' : 'TRY THIS CHAPTER AGAIN'} ${FORWARD_ICON}</button><button id="soloPlayer" class="mode">UPGRADE MY PLAYER</button><button id="storyResultChapters" class="ghost">CHAPTERS & JOURNAL</button></div>${result.passed && !result.first ? '<p class="story-save-note">Replay complete. Your original decision and first-clear rewards stay saved.</p>' : ''}</div>`,
+        `<div class="story-shell story-result"><div class="story-kicker">CHAPTER ${String(index + 1).padStart(2, '0')} / ${esc(chapter.act)}</div><h2>${result.passed ? (finished ? 'HOME, AT LAST.' : result.first ? 'A PLACE EARNED.' : 'ONE MORE RUN.') : 'NOT THE LAST WORD.'}</h2><div class="story-result-score"><strong>${esc(result.summary)}</strong><span>${esc(result.grade)} GRADE · ${result.passed ? 'VICTORY' : 'DEFEAT'}</span></div><div class="story-result-story"><p>${esc(aftermath.text)}</p>${aftermath.note !== aftermath.text ? `<p class="story-result-note">${esc(aftermath.note)}</p>` : ''}</div><div class="career-metrics"><div><span>XP EARNED</span><strong>+${esc(result.xp)}</strong></div><div><span>HOOPS COINS</span><strong>+${esc(result.coins)}</strong></div><div><span>YOUR PLAYER</span><strong>${esc(ctx.account?.ovr ?? '—')} OVR</strong></div></div>${challenge ? `<div class="story-side-summary"><small>OPTIONAL SIDE CHALLENGE</small><strong>${esc(challenge.title)} · ${challenge.complete ? 'COMPLETED' : 'NOT COMPLETED'}</strong><p>${challenge.progress.map((g) => esc(g.label) + ' ' + Math.min(g.value, g.target) + '/' + g.target).join(' · ')}</p></div>` : ''}<div class="story-result-actions"><button id="soloNext" class="primary">${canContinue ? 'NEXT CHAPTER' : result.passed ? 'THE ROAD HOME' : 'TRY THIS CHAPTER AGAIN'} ${FORWARD_ICON}</button><button id="soloPlayer" class="mode">UPGRADE MY PLAYER</button><button id="storyResultChapters" class="ghost">CHAPTERS & JOURNAL</button></div>${result.passed && !result.first ? '<p class="story-save-note">Replay complete. Your original decision and first-clear rewards stay saved.</p>' : ''}</div>`,
       );
       ctx.$('soloNext').onclick = () => {
         ctx.goMenu();

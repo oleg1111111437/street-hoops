@@ -163,3 +163,60 @@ export function storyDialogue(line) {
     .join('');
   return `<figure class="story-dialogue"><figcaption><span class="story-voice-mark" aria-hidden="true">${esc(initials)}</span><span><strong>${esc(line.speaker)}</strong><small>${esc(line.role)}</small></span></figcaption><blockquote>“${esc(line.text)}”</blockquote></figure>`;
 }
+
+/** Side challenges use only stats already present in all supported snapshots.
+ * @type {{title:string,description:string,goals:[keyof import('../../shared/game/state.js').GameState['players'][number]['stats']|'stops',number,string][]}[]}
+ */
+export const STORY_CHALLENGES = [
+  {
+    title: 'EARN THEIR RESPECT',
+    description: 'Make three baskets and steal the ball once.',
+    goals: [
+      ['made', 3, 'Baskets'],
+      ['steals', 1, 'Steals'],
+    ],
+  },
+  {
+    title: 'BREAK THE SCOUTING REPORT',
+    description: 'Make three baskets and block a rival’s attempt.',
+    goals: [
+      ['blocks', 1, 'Blocks'],
+      ['made', 3, 'Baskets'],
+    ],
+  },
+  {
+    title: 'TRUST YOUR CREW',
+    description: 'Set up a teammate and complete three passes.',
+    goals: [
+      ['assists', 1, 'Assists'],
+      ['passes', 3, 'Passes'],
+    ],
+  },
+  {
+    title: 'HANDLE THE PRESSURE',
+    description: 'Make four baskets and contest the rival with a block or steal.',
+    goals: [
+      ['made', 4, 'Baskets'],
+      ['stops', 1, 'Stops'],
+    ],
+  },
+  {
+    title: 'GIVE THE BLOCK A SHOW',
+    description: 'Make five baskets and record a defensive stop.',
+    goals: [
+      ['made', 5, 'Baskets'],
+      ['stops', 1, 'Stops'],
+    ],
+  },
+];
+
+/** @param {number} index @param {import('../../shared/game/state.js').GameState['players'][number]['stats']} stats */
+export function storyChallenge(index, stats) {
+  const challenge = STORY_CHALLENGES[index];
+  if (!challenge) return null;
+  const progress = challenge.goals.map(([key, target, label]) => {
+    const value = key === 'stops' ? stats.steals + stats.blocks : Number(stats[key]) || 0;
+    return { label, target: Number(target), value };
+  });
+  return { ...challenge, progress, complete: progress.every((item) => item.value >= item.target) };
+}

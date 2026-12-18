@@ -1,4 +1,4 @@
-import { IDEAL_RELEASE, clamp, isDunkAction } from './shared/game/config.js';
+import { IDEAL_RELEASE, COURT, clamp, isDunkAction } from './shared/game/config.js';
 import { MOVES } from './shared/content/moves.js';
 export { MOVES };
 
@@ -317,14 +317,6 @@ const shotPoses = new Set([
   'reverseDunk',
   'contactDunk',
 ]);
-const dunkPoses = new Set([
-  'dunk',
-  'twoDunk',
-  'reverseDunk',
-  'contactDunk',
-  'windmill',
-  'tomahawk',
-]);
 
 /** @param {MotionPlayer} p */
 function locomotionPose(p) {
@@ -336,9 +328,22 @@ function locomotionPose(p) {
       : p.jump > 0
         ? Math.sin(PI * clamp(p.jump / (p.jumpDur || 0.58), 0, 1)) * (p.jumpHeight || 0.55)
         : 0;
+  const finishing = (p.charging && p.gatherDunk) || isDunkAction(p.action);
+  // Extend the visual takeoff slightly at full reach; fade to ground at landing.
+  if (finishing) jump += 0.12 * smooth(clamp(jump / 0.65, 0, 1));
+  const rise = clamp(jump / 0.48, 0, 1);
+  const landing =
+    finishing && !p.charging
+      ? (1 - smooth(rise)) *
+        smooth(clamp((1 - p.actionT / (p.actionDur || 0.78) - 0.44) / 0.22, 0, 1))
+      : 0;
   let hip =
     0.91 -
     crouch -
+    (finishing && p.charging
+      ? 0.13 * Math.sin(Math.PI * clamp(p.charge / 0.48, 0, 1)) * (1 - rise)
+      : 0) -
+    0.12 * landing -
     (p.slide || 0) * 0.115 -
     (p.brake || 0) * 0.2 +
     Math.min(0.025, speed * 0.006) * Math.sin(p.gait * PI * 4);
@@ -356,6 +361,7 @@ function locomotionPose(p) {
   hip = Math.max(0.56, hip);
   let leanX = (p.leanX || 0) * 0.75 + sideLean + clamp(vx * 0.021, -0.11, 0.11),
     leanZ = (p.leanZ || 0) * 0.8 + clamp(vz * 0.028, -0.12, 0.15) - (p.brake || 0) * 0.18;
+  if (finishing) leanZ += 0.14 * rise - 0.08 * landing;
   let cy = Math.cos(yaw),
     sy = Math.sin(yaw),
     rotate = (/** @type {number[]} */ v) => [v[0] * cy + v[2] * sy, v[1], -v[0] * sy + v[2] * cy];
@@ -394,8 +400,16 @@ function legPose(p, locomotion, action, progress, shoot, i) {
           : shoot
             ? 0.16
             : 0.09);
-    const tuck = isDunkAction(action) ? (side === p.hand ? 0.24 : 0.34) : 0.13;
-    foot[1] = 0.1 + Math.sin(PI * progress) * tuck;
+    const finishing = isDunkAction(action) || (p.charging && p.gatherDunk);
+    if (finishing) {
+      // Raise the lead knee, trail the other foot, and undo the tuck before contact.
+      const lift = smooth(clamp(jump / 0.48, 0, 1));
+      const lead = side !== p.hand;
+      foot[2] = (lead ? 0.36 : -0.34) * lift;
+      foot[1] = 0.1 + (lead ? 0.39 : 0.16) * lift;
+    } else {
+      foot[1] = 0.1 + Math.sin(PI * progress) * 0.13;
+    }
   }
   let h = rotate([side * 0.14, hip, 0]);
   let leg = foot.map((v, k) => v - h[k]),
@@ -446,8 +460,8 @@ export function actionRecoveryWeight(action, progress) {
   return shotPoses.has(action) ? exit : exit * smooth(clamp(progress / 0.18, 0, 1));
 }
 
-/** @param {MotionPlayer} p @param {ReturnType<typeof locomotionPose>} locomotion @param {string} action @param {number} progress @param {boolean} shoot @param {ReturnType<typeof ballAttachment>} attachment @param {number} i */
-function upperBodyPose(p, locomotion, action, progress, shoot, attachment, i) {
+/** @param {MotionPlayer} p @param {ReturnType<typeof locomotionPose>} locomotion @param {string} action @param {number} progress @param {boolean} shoot @param {ReturnType<typeof ballAttachment>} attachment @param {number} i @param {PoseBall} [ball] */
+function upperBodyPose(p, locomotion, action, progress, shoot, attachment, i, ball) {
   const { points, hip, jump, rotate, speed } = locomotion;
   const side = i ? 1 : -1;
   let sh = rotate([points.chest[0] + side * 0.275, hip + 0.59, points.chest[2]]);
@@ -493,6 +507,26 @@ function upperBodyPose(p, locomotion, action, progress, shoot, attachment, i) {
     }
     if (action === 'contactLayup' || action === 'contactDunk') hand[0] += side * 0.12;
     if (action === 'stepShot') hand[2] -= 0.15;
+    if (dunk) {
+      const both = action === 'twoDunk';
+      if (side === p.hand || both) {
+        const [rimX, rimZ] = worldToLocal(p, COURT.hoopX, COURT.hoopZ);
+        // Keep the hand at the actual ball and rim during the downward finish.
+        // Never pin the wrist to a loose ball once it has fallen through.
+        const push =
+          ball?.shooter === p.id &&
+          ball.y >= COURT.rimY - 0.08 &&
+          Math.hypot(ball.x - COURT.hoopX, ball.z - COURT.hoopZ) < 0.48;
+        const [x, z] = push ? worldToLocal(p, ball.x, ball.z) : [rimX, rimZ];
+        const reach = [
+          x + side * (both ? 0.08 : 0.03),
+          (push ? ball.y : COURT.rimY) - jump + 0.045,
+          z - 0.045,
+        ];
+        const finishWeight = 1 - smooth(clamp((progress - 0.25) / 0.45, 0, 1));
+        hand = hand.map((v, j) => mix(v, reach[j], finishWeight));
+      }
+    }
     if (
       ((dunk && action !== 'twoDunk') ||
         ['reverse', 'finger', 'floater', 'contactLayup'].includes(action)) &&
@@ -539,7 +573,8 @@ export function airborneFootPitch(player, index) {
 
 // State actions and their timers come from simulation. The renderer never chooses
 // action timing, release or the ball trajectory from a visual resource.
-/** @param {MotionPlayer} p @param {Pick<import('./shared/game/state.js').GameState['ball'], 'x'|'y'|'z'|'owner'>} [ball] */
+/** @typedef {Pick<import('./shared/game/state.js').GameState['ball'], 'x'|'y'|'z'|'owner'> & Partial<Pick<import('./shared/game/state.js').GameState['ball'], 'shooter'>>} PoseBall */
+/** @param {MotionPlayer} p @param {PoseBall} [ball] */
 export function poseFor(p, ball) {
   const locomotion = locomotionPose(p);
   const { points, rotate, jump, yaw } = locomotion;
@@ -550,7 +585,7 @@ export function poseFor(p, ball) {
   for (let i = 0; i < 2; i++) {
     const tag = i ? 'R' : 'L';
     const leg = legPose(p, locomotion, action, progress, shoot, i);
-    const arm = upperBodyPose(p, locomotion, action, progress, shoot, attachment, i);
+    const arm = upperBodyPose(p, locomotion, action, progress, shoot, attachment, i, ball);
     points['hip' + tag] = leg.hipJoint;
     points['knee' + tag] = leg.kneeJoint;
     points['ankle' + tag] = leg.foot;
