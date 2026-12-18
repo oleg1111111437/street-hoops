@@ -21,9 +21,9 @@ const strand = (offset, scale, color) => ({ offset, scale, color });
 
 export const DEFAULT_FACE = { w: 0.134, h: 0.183, jaw: 0.105, eye: 0.052, nose: 0.038 };
 const defaultHair = {
-  regular: [strand([0, 0.112, -0.012], [0.139, 0.085, 0.133])],
+  regular: [strand([0, 0.134, -0.016], [0.118, 0.068, 0.112])],
   high: [strand([0, 0.112 + (0.15 - 0.085) * 0.5, -0.012], [0.139, 0.15, 0.133])],
-  fade: [strand([0, 0.112 + (0.052 - 0.085) * 0.5, -0.012], [0.139, 0.052, 0.133])],
+  fade: [strand([0, 0.146, -0.016], [0.112, 0.047, 0.108])],
   bald: [],
 };
 

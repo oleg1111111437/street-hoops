@@ -2,6 +2,12 @@ import { PI, TAU, norm } from './geometry.js';
 
 /** @type {Record<string, number[][]|undefined>} */
 export const BODY_PROFILES = {
+  // Cloth hems need a true thin band. Canvas' rounded cylinder strokes are
+  // intended for long lines and turn a short, wide hem into a round joint.
+  binding: [
+    [0, 1, 1],
+    [1, 1, 1],
+  ],
   torso: [
     [0, 0.87, 0.82],
     [0.12, 0.93, 0.87],

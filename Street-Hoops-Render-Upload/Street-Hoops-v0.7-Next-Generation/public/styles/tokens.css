@@ -1,7 +1,12 @@
 :root {
   color-scheme: dark;
-  --teal: #e8c58e;
-  --ink: #07131c;
-  --muted: #a9b5c3;
-  --orange: #e19b71;
+  --paper: #f4eedf;
+  --accent: #f0834d;
+  --surface: #18201f;
+  --surface-raised: #222c26;
+  --line: #c4cfbd38;
+  --teal: #b8d7a8;
+  --ink: #101513;
+  --muted: #b8c2bd;
+  --orange: #f0ad79;
 }

@@ -9,10 +9,13 @@ import {
   normalize,
   positionOf,
   quaternionBlend,
+  quaternionMultiply,
   rotate,
+  rotationBetween,
   scale,
   subtract,
   transform,
+  transformPoint,
 } from './rig-math.js';
 
 /** @typedef {import('./athlete-resource.js').AnimationChannel} AnimationChannel */
@@ -118,6 +121,98 @@ function jointBetween(start, target, upper, lower, hint) {
   );
 }
 
+const shotActions = new Set([
+  'shoot',
+  'pullup',
+  'fadeaway',
+  'stepShot',
+  'hop',
+  'floater',
+  'layup',
+  'reverse',
+  'finger',
+  'contactLayup',
+]);
+
+/**
+ * Orient the palm, not the authoritative ball. The gather opens around the ball;
+ * release rolls the shooting wrist forward while the guide hand stays outside.
+ * @param {ScenePlayer} player @param {number} side
+ */
+function handGesture(player, side) {
+  const { motion } = player;
+  /** @param {number} value */
+  const ease = (value) => {
+    const t = Math.max(0, Math.min(1, value));
+    return t * t * (3 - 2 * t);
+  };
+  const dribble = {
+    fingers: normalize([side * 0.08, -0.13, 1]),
+    normal: normalize([0, -1, -0.13]),
+    curl: 0.16,
+    weight: 1,
+  };
+  const gather = {
+    fingers: normalize([-side * 0.18, 0.9, 0.42]),
+    normal: normalize([-side, 0.08, 0.08]),
+    curl: 0.32,
+    weight: 1,
+  };
+  /** @param {number} weight */
+  const gatherGesture = (weight) => {
+    if (side !== motion.hand) return { ...gather, weight };
+    return {
+      fingers: normalize(interpolate(dribble.fingers, gather.fingers, weight)),
+      normal: normalize(interpolate(dribble.normal, gather.normal, weight)),
+      curl: dribble.curl + (gather.curl - dribble.curl) * weight,
+      weight: 1,
+    };
+  };
+  if (motion.charging || (player.hasBall && motion.action === 'fake')) {
+    const weight = motion.charging
+      ? ease((motion.charge || 0) / 0.16)
+      : Math.sin(
+          Math.PI *
+            Math.max(0, Math.min(1, 1 - (motion.actionT || 0) / (motion.actionDur || 0.65))),
+        ) ** 2;
+    return gatherGesture(weight);
+  }
+  if (shotActions.has(motion.action)) {
+    const progress = Math.max(
+      0,
+      Math.min(1, 1 - (motion.actionT || 0) / (motion.actionDur || 0.65)),
+    );
+    const weight = Math.sin(Math.min(1, progress / 0.3) * Math.PI * 0.5) ** 2;
+    const shooting = side === motion.hand;
+    const start = gatherGesture(
+      player.releaseCharge === undefined ? 1 : ease(player.releaseCharge / 0.16),
+    );
+    return {
+      fingers: normalize(
+        interpolate(
+          start.fingers,
+          shooting ? [side * 0.07, -0.92, 0.38] : [side * 0.35, 0.6, 0.35],
+          weight,
+        ),
+      ),
+      normal: normalize(
+        interpolate(start.normal, shooting ? [0, -0.2, 1] : [-side, 0, 0.2], weight),
+      ),
+      curl: start.curl + weight * ((shooting ? 0.08 : 0.16) - start.curl),
+      weight: (start.weight + (1 - start.weight) * weight) * (1 - ease((progress - 0.72) / 0.28)),
+    };
+  }
+  if (player.hasBall && side === motion.hand) return dribble;
+  return null;
+}
+
+/** @param {Float32Array} matrix @param {number[]} pivot @param {number[]} rotation */
+function rotateAround(matrix, pivot, rotation) {
+  const result = multiply(transform([0, 0, 0], rotation), matrix);
+  result.set(add(pivot, rotate(rotation, subtract(positionOf(matrix), pivot))), 12);
+  return result;
+}
+
 /**
  * Retarget the built-in skeleton, then solve its limbs to authoritative contacts.
  * This function has no cache keyed by mutable game state and is safe on frozen
@@ -176,6 +271,33 @@ export function athleteJointMatrices(player, time) {
   const body = transform(offset, bodyRotation);
   /** @type {Float32Array[]} */
   const world = animated.map((matrix) => multiply(body, matrix));
+  // Captured gait supplies the stride. This small additive layer makes braking
+  // and a crossover move the rib cage as well as the hand, without moving feet.
+  const torsoTilt = quaternionBlend(
+    [0, 0, 0, 1],
+    rotationBetween([0, 1, 0], subtract(points.chest, points.pelvis)),
+    0.58,
+  );
+  /** @param {string} root @param {number[]} rotation */
+  const rotateBranch = (root, rotation) => {
+    const rootId = id(root);
+    const pivot = positionOf(world[rootId]);
+    const branch = new Set([rootId]);
+    for (let i = rootId; i < bones.length; i++) {
+      if (branch.has(bones[i].parent)) branch.add(i);
+      if (branch.has(i)) world[i] = rotateAround(world[i], pivot, rotation);
+    }
+  };
+  rotateBranch('Spine', torsoTilt);
+  // The athlete keeps looking towards play instead of nodding with every cut.
+  rotateBranch(
+    'Neck',
+    quaternionBlend(
+      [0, 0, 0, 1],
+      [-torsoTilt[0], -torsoTilt[1], -torsoTilt[2], torsoTilt[3]],
+      0.42,
+    ),
+  );
   /** @param {string} name */
   const currentPoint = (name) => positionOf(world[id(name)]);
   /** @param {string} name @param {string} child @param {number[]} start @param {number[]} end */
@@ -184,6 +306,8 @@ export function athleteJointMatrices(player, time) {
   };
   /** @type {Set<number>} */
   const inherited = new Set();
+  /** @type {Map<string,{normal:number[],curl:number}>} */
+  const handCurls = new Map();
   for (const [prefix, tag, footIndex] of /** @type {[string,string,number][]} */ ([
     ['Left', 'R', 1],
     ['Right', 'L', 0],
@@ -235,9 +359,55 @@ export function athleteJointMatrices(player, time) {
       );
       fit(prefix + 'Arm', prefix + 'ForeArm', shoulder, elbow);
       fit(prefix + 'ForeArm', prefix + 'Hand', elbow, wrist);
-      inherited.add(id(prefix + 'Hand'));
+      const forearmSkin = multiply(
+        world[id(prefix + 'ForeArm')],
+        bones[id(prefix + 'ForeArm')].inverseBind,
+      );
+      let hand = multiply(forearmSkin, bind[id(prefix + 'Hand')]);
+      const gesture = handGesture(player, side);
+      if (gesture) {
+        const restFinger = subtract(restPoint(prefix + 'HandMiddle1'), restPoint(prefix + 'Hand'));
+        const restWidth = subtract(
+          restPoint(prefix + 'HandIndex1'),
+          restPoint(prefix + 'HandPinky1'),
+        );
+        const restNormal = scale(normalize(cross(restFinger, restWidth)), side);
+        const origin = positionOf(hand);
+        const currentFinger = normalize(
+          subtract(
+            transformPoint(forearmSkin, add(restPoint(prefix + 'Hand'), restFinger)),
+            origin,
+          ),
+        );
+        const currentNormal = normalize(
+          subtract(
+            transformPoint(forearmSkin, add(restPoint(prefix + 'Hand'), restNormal)),
+            origin,
+          ),
+        );
+        const forward = rotate(bodyRotation, gesture.fingers);
+        const wantedNormal = rotate(bodyRotation, gesture.normal);
+        const normal = normalize(
+          subtract(wantedNormal, scale(forward, dot(wantedNormal, forward))),
+        );
+        const align = rotationBetween(currentFinger, forward);
+        const alignedNormal = rotate(align, currentNormal);
+        const twist = Math.atan2(
+          dot(cross(alignedNormal, normal), forward),
+          dot(alignedNormal, normal),
+        );
+        const twistRotation = [...scale(forward, Math.sin(twist / 2)), Math.cos(twist / 2)];
+        hand = rotateAround(
+          hand,
+          origin,
+          quaternionBlend([0, 0, 0, 1], quaternionMultiply(twistRotation, align), gesture.weight),
+        );
+        handCurls.set(prefix, { normal, curl: gesture.curl * gesture.weight });
+      }
+      world[id(prefix + 'Hand')] = hand;
       for (let bone = 0; bone < bones.length; bone++)
-        if (bones[bone].name.startsWith(prefix + 'Hand')) inherited.add(bone);
+        if (bones[bone].name.startsWith(prefix + 'Hand') && bones[bone].name !== prefix + 'Hand')
+          inherited.add(bone);
     }
   }
   for (let i = 0; i < bones.length; i++) {
@@ -246,6 +416,23 @@ export function athleteJointMatrices(player, time) {
     if (parent >= 0) {
       const skin = multiply(world[parent], bones[parent].inverseBind);
       world[i] = multiply(skin, bind[i]);
+      const finger = /^(Left|Right)Hand(Index|Middle|Ring|Pinky)([123])$/.exec(bones[i].name);
+      const curl = finger && handCurls.get(finger[1]);
+      if (finger && curl) {
+        const child = names.get(bones[i].name.slice(0, -1) + (Number(finger[3]) + 1));
+        if (child !== undefined) {
+          const origin = positionOf(world[i]);
+          const direction = normalize(
+            subtract(transformPoint(skin, positionOf(bind[child])), origin),
+          );
+          const axis = normalize(cross(direction, curl.normal));
+          const angle = curl.curl * (finger[3] === '1' ? 0.35 : finger[3] === '2' ? 1 : 0.65);
+          world[i] = rotateAround(world[i], origin, [
+            ...scale(axis, Math.sin(angle / 2)),
+            Math.cos(angle / 2),
+          ]);
+        }
+      }
     }
   }
   return world.map((matrix, i) => multiply(matrix, bones[i].inverseBind));

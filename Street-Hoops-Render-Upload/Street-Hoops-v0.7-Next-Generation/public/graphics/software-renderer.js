@@ -3,7 +3,42 @@ import { BODY_PROFILES } from './meshes.js';
 import { CourtBackdrop } from './court-cache.js';
 import { resizeCanvas } from './quality.js';
 
-/** @typedef {{kind: string, m: Float32Array, col: number[], glow: number, alpha: number, p: number[], r: number, sx: number, sy: number, sz: number, depth: number}} ProjectedObject */
+/** @typedef {{kind: string, m: Float32Array, col: number[], glow: number, alpha: number, pattern: number, p: number[], r: number, sx: number, sy: number, sz: number, depth: number}} ProjectedObject */
+
+/**
+ * Project the three transformed axes, including perspective foreshortening.
+ * The old max(x,z) ellipse ignored orientation: a long shoe always became a
+ * horizontal disc and fingers never followed the arm. This is constant work per
+ * ellipsoid, not a triangle mesh or a new Canvas skinning path.
+ * @param {Float32Array} matrix @param {number[]} relative
+ * @param {number[]} right @param {number[]} up @param {number[]} forward
+ * @param {number} focal
+ */
+export function projectEllipsoid(matrix, relative, right, up, forward, focal) {
+  const depth = dot(relative, forward);
+  if (depth <= 0.12 || !Number.isFinite(depth)) return null;
+  const x = dot(relative, right) / depth;
+  const y = dot(relative, up) / depth;
+  let xx = 0,
+    yy = 0,
+    xy = 0;
+  for (let column = 0; column < 3; column++) {
+    const axis = Array.from(matrix.subarray(column * 4, column * 4 + 3));
+    const dz = dot(axis, forward);
+    const dx = (focal / depth) * (dot(axis, right) - x * dz);
+    const dy = -(focal / depth) * (dot(axis, up) - y * dz);
+    xx += dx * dx;
+    yy += dy * dy;
+    xy += dx * dy;
+  }
+  const middle = (xx + yy) / 2;
+  const spread = Math.hypot((xx - yy) / 2, xy);
+  const rx = Math.max(0.6, Math.sqrt(Math.max(0, middle + spread)));
+  const ry = Math.max(0.6, Math.sqrt(Math.max(0, middle - spread)));
+  const rotation = Math.atan2(2 * xy, xx - yy) / 2;
+  if (![rx, ry, rotation].every(Number.isFinite)) return null;
+  return { rx, ry, rotation, width: Math.sqrt(xx), height: Math.sqrt(yy) };
+}
 
 export class SoftwareRenderer {
   capabilities = Object.freeze({ backend: 'canvas-2d', compact: true });
@@ -74,28 +109,36 @@ export class SoftwareRenderer {
       p[1] > this.h + r * (sx + sy + sz) + 30
     )
       return;
-    this.queue.push({ kind, m, col, glow, alpha, depth: p[2], p, r, sx, sy, sz });
+    this.queue.push({ kind, m, col, glow, alpha, pattern, depth: p[2], p, r, sx, sy, sz });
   }
   /** @param {ProjectedObject} o */
   drawObject(o) {
     const ctx = this.ctx;
     if (!ctx) return;
-    let { kind, m, col, glow, alpha, p, r, sx, sy, sz } = o;
+    let { kind, m, col, glow, alpha, pattern, p, r, sx, sy, sz } = o;
     let fog = Math.min(0.65, Math.max(0, (p[2] - 22) / 75));
     col = col.map((v, i) => v * (1 - fog) + this.sky[i] * fog);
     if (kind === 'sphere') {
-      let rx = Math.max(0.6, r * Math.max(sx, sz) * 0.87),
-        ry = Math.max(0.6, r * sy);
+      const ellipse = projectEllipsoid(
+        m,
+        sub([m[12], m[13], m[14]], this.camera),
+        this.right,
+        this.up,
+        this.forward,
+        this.f,
+      );
+      if (!ellipse) return;
+      const { rx, ry, rotation, width, height } = ellipse;
       ctx.beginPath();
-      ctx.ellipse(p[0], p[1], rx, ry, 0, 0, TAU);
+      ctx.ellipse(p[0], p[1], rx, ry, rotation, 0, TAU);
       if (rx > 3 && ry > 3 && alpha > 0.9 && this.quality !== 'low') {
         let rr = Math.max(rx, ry),
           g = ctx.createRadialGradient(
-            p[0] - rx * 0.28,
-            p[1] - ry * 0.32,
+            p[0] - width * 0.28,
+            p[1] - height * 0.32,
             0,
-            p[0] + rx * 0.1,
-            p[1] + ry * 0.12,
+            p[0] + width * 0.1,
+            p[1] + height * 0.12,
             rr * 1.14,
           );
         g.addColorStop(0, this.color(col, 1.23 + glow * 0.2, alpha));
@@ -250,7 +293,72 @@ export class SoftwareRenderer {
       ctx.closePath();
       ctx.fillStyle = this.color(col, lights[i] + glow * 0.4, alpha);
       ctx.fill();
+      if (i === 3 && pattern > 0 && sx > 2 && sz > 2 && sy < 0.1) this.drawSurface(o, pts);
     }
+  }
+  // Surface detail is painted into CourtBackdrop, so a stationary court reuses it.
+  // It uses the same material codes as WebGL and is clipped to the actual floor face.
+  /** @param {ProjectedObject} object @param {number[][]} points */
+  drawSurface({ m, col, pattern, sx, sz }, points) {
+    const ctx = this.ctx;
+    if (!ctx || this.quality === 'low') return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], points[0][1]);
+    for (const point of points.slice(1)) ctx.lineTo(point[0], point[1]);
+    ctx.closePath();
+    ctx.clip();
+    /** @param {number} x @param {number} z */
+    const project = (x, z) => this.project(this.point(m, x / sx, 1.005, z / sz));
+    /** @param {number[]} a @param {number[]} b */
+    const stroke = (a, b) => {
+      const p = project(a[0], a[1]),
+        q = project(b[0], b[1]);
+      if (!p || !q) return;
+      ctx.moveTo(p[0], p[1]);
+      ctx.lineTo(q[0], q[1]);
+    };
+    if (pattern === 1) {
+      ctx.beginPath();
+      ctx.lineWidth = 0.65;
+      ctx.strokeStyle = this.color(col, 0.45, 0.2);
+      let row = 0;
+      for (let x = -sx; x <= sx; x += 0.45) {
+        stroke([x, -sz], [x, sz]);
+        for (let z = -sz + (row % 3) * 1.1; z < sz; z += 3.8)
+          stroke([x, z], [Math.min(sx, x + 0.45), z]);
+        row++;
+      }
+      ctx.stroke();
+    } else if (pattern === 3) {
+      ctx.beginPath();
+      ctx.lineWidth = 0.6;
+      ctx.strokeStyle = this.color(col, 0.55, 0.13);
+      for (let z = -sz + 3.4; z < sz; z += 3.4) stroke([-sx, z], [sx, z]);
+      ctx.stroke();
+    } else {
+      // Sparse, deterministic aggregate marks: no per-frame random shimmer.
+      ctx.beginPath();
+      ctx.lineWidth = 0.7;
+      ctx.strokeStyle = this.color(col, 0.55, 0.14);
+      for (let i = 0; i < 60; i++) {
+        const x = (((i * 0.61803398875) % 1) * 2 - 1) * sx;
+        const z = (((i * 0.41421356237) % 1) * 2 - 1) * sz;
+        stroke([x, z], [x + 0.035, z + 0.035]);
+      }
+      ctx.stroke();
+      if (pattern === 4) {
+        const low = Math.min(...points.map((p) => p[1])),
+          high = Math.max(...points.map((p) => p[1]));
+        const sheen = ctx.createLinearGradient(0, low, 0, Math.max(low + 1, high));
+        sheen.addColorStop(0, this.color(this.sky, 1.5, 0.18));
+        sheen.addColorStop(0.4, this.color(this.sky, 1.25, 0.04));
+        sheen.addColorStop(1, this.color(this.sky, 0.8, 0));
+        ctx.fillStyle = sheen;
+        ctx.fillRect(0, low, this.w, high - low);
+      }
+    }
+    ctx.restore();
   }
   /** @param {number} x @param {number} z @param {number} r */
   shadow(x, z, r) {
@@ -304,11 +412,11 @@ export class SoftwareRenderer {
         try {
           this.queue = [];
           for (const o of base) {
-            this.draw(o.kind, o.m, o.col, o.glow);
+            this.draw(o.kind, o.m, o.col, o.glow, o.alpha, o.pattern);
             const item = this.queue.pop();
             if (item) this.drawObject(item);
           }
-          for (const o of distant) this.draw(o.kind, o.m, o.col, o.glow);
+          for (const o of distant) this.draw(o.kind, o.m, o.col, o.glow, o.alpha, o.pattern);
           this.queue.sort((a, b) => b.depth - a.depth);
           for (const o of this.queue) this.drawObject(o);
         } finally {
@@ -317,7 +425,7 @@ export class SoftwareRenderer {
       },
     );
     this.queue = [];
-    for (const o of nearObjects) this.draw(o.kind, o.m, o.col, o.glow);
+    for (const o of nearObjects) this.draw(o.kind, o.m, o.col, o.glow, o.alpha, o.pattern);
     for (const o of frame.objects) {
       if ('radius' in o) this.shadow(o.x, o.z, o.radius);
       else this.draw(o.kind, o.m, o.col, o.glow, o.alpha, o.pattern);

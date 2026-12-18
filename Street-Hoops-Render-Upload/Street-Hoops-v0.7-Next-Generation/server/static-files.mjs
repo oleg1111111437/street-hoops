@@ -41,7 +41,10 @@ for (const path of [
   'graphics/rig-math.js',
   'client/audio-output.js',
   'client/build-info.js',
+  'client/dialog-focus.js',
   'client/settings.js',
+  'client/resolution-policy.js',
+  'client/play-feedback.js',
   'client/storage.js',
   'shared/ranked-economy.js',
   'shared/settings.js',
@@ -76,9 +79,11 @@ for (const path of [
   'client/transport.js',
   'client/screens/account.js',
   'client/screens/hud.js',
+  'client/screens/home.js',
   'client/screens/online.js',
   'client/screens/settings.js',
   'client/screens/solo.js',
+  'client/screens/story-presentation.js',
   'client/screens/store.js',
   'client/screens/ui.js',
   'styles/tokens.css',
@@ -86,6 +91,9 @@ for (const path of [
   'styles/components.css',
   'styles/screens.css',
   'styles/responsive.css',
+  'styles/menu.css',
+  'styles/story.css',
+  'styles/play.css',
 ])
   sourceRoutes.set('/' + path, path);
 const builtEntrypoints = new Set(['/index.html', '/style.css', '/game.js']);

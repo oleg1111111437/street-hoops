@@ -11,7 +11,7 @@ export function createLocalRuntime() {
       accumulator = 0;
     },
     /**
-     * @param {GameState} state @param {number} elapsed @param {Input} input
+     * @param {GameState} state @param {number} elapsed @param {Input|(() => Input)} input
      * @param {string|null} opponentDifficulty @param {() => void} afterTick
      */
     advance(state, elapsed, input, opponentDifficulty, afterTick) {
@@ -20,7 +20,7 @@ export function createLocalRuntime() {
       for (let tick = 0; tick < budget.ticks; tick++) {
         const opponent =
           opponentDifficulty === null ? blankInput() : aiInput(state, 1, opponentDifficulty);
-        step(state, [input, opponent]);
+        step(state, [typeof input === 'function' ? input() : input, opponent]);
         afterTick();
       }
       return budget.dropped;

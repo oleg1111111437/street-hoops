@@ -14,7 +14,8 @@ import { addPlayer } from './player-model.js';
  * Positions use metres, time uses simulation seconds, angles use radians.
  * @typedef {Readonly<Pick<GameState, 'score'|'time'|'tick'|'practice'|'phase'|'possession'>> &
  * {readonly players: readonly import('../motion.js').MotionPlayer[], readonly ball: Readonly<RenderBall>,
- *  readonly events?: readonly GameState['events'][number][], readonly eventSeq?: number}} RenderState
+ *  readonly events?: readonly GameState['events'][number][], readonly eventSeq?: number,
+ *  readonly feedback?: Readonly<GameState['feedback']>}} RenderState
  */
 /** @typedef {import('./quality.js').SceneDetail} SceneDetail */
 /** @typedef {import('./geometry.js').Primitive|import('./geometry.js').SceneShadow} SceneObject */
@@ -22,7 +23,7 @@ import { addPlayer } from './player-model.js';
 /** @typedef {{x: number, z: number, active: boolean, done: boolean}} SceneMarker */
 /** @typedef {{ball?: string, seam?: string}} BallStyle */
 /** @typedef {ReturnType<typeof characterPalette>} CharacterPalette */
-/** @typedef {{id: number, x: number, z: number, dir: number, motion: import('../motion.js').MotionPlayer, hasBall: boolean, footYaw: number[], pose: ReturnType<typeof poseFor>, palette: CharacterPalette, indicator: {thickness: number, color: string}|null}} ScenePlayer */
+/** @typedef {{id: number, x: number, z: number, dir: number, motion: import('../motion.js').MotionPlayer, hasBall: boolean, releaseCharge?: number, footYaw: number[], pose: ReturnType<typeof poseFor>, palette: CharacterPalette, indicator: {thickness: number, color: string}|null}} ScenePlayer */
 /** @typedef {ReturnType<SceneBuilder['build']>} SceneFrame */
 
 // Legacy snapshots carry the score but no event stream.
@@ -142,6 +143,7 @@ export class SceneBuilder {
           : null;
       const pose = poseFor(player, ball);
       const { id, x, z, dir } = player;
+      const feedback = state.feedback;
       const model = {
         id,
         x,
@@ -149,6 +151,15 @@ export class SceneBuilder {
         dir,
         motion: player,
         hasBall: ball.owner === id,
+        // Existing shot feedback retains the charge after the simulation clears
+        // it. Older snapshots safely omit this optional visual hint.
+        releaseCharge:
+          feedback?.player === id &&
+          feedback.shot === player.action &&
+          player.actionT > 0 &&
+          Number.isFinite(feedback.timing)
+            ? Math.max(0, feedback.timing / 100)
+            : undefined,
         pose,
         footYaw: [0, 1].map((index) =>
           pose.jump > 0.01 ? dir : (player.foot?.[index]?.yaw ?? dir),

@@ -1,0 +1,80 @@
+/* Readable charging and authoritative release feedback. */
+#shotUI {
+  width: min(300px, calc(100vw - 32px));
+  border-radius: 3px;
+  border-color: #6d807d;
+  background: #101a1bf5;
+}
+
+#shotUI .meter-label {
+  align-items: baseline;
+  gap: 12px;
+  color: #eee9d9;
+}
+
+#meterTitle {
+  font-size: 13px;
+  line-height: 1.2;
+  letter-spacing: 0.9px;
+}
+
+#meterPercent {
+  color: #cbd4ce;
+  font-variant-numeric: tabular-nums;
+}
+
+#shotUI .meter {
+  height: 14px;
+  margin: 11px 0 9px;
+  background: #33423f;
+  border-radius: 2px;
+}
+
+#shotUI #meterMarker {
+  box-shadow: none;
+  background: #fffaf0;
+  transform: translateX(-50%);
+}
+
+#shotUI #meterHint {
+  display: block;
+  min-height: 2.7em;
+  line-height: 1.35;
+  font-size: 10px;
+  letter-spacing: 0.55px;
+  color: #c0ccc6;
+}
+
+#shotUI[data-tone='perfect'] {
+  border-color: #55dfae;
+  box-shadow:
+    0 8px 24px #0008,
+    0 0 0 1px #55dfae44;
+}
+
+#shotUI[data-tone='perfect'] #meterTitle {
+  color: #75efbe;
+}
+
+#shotUI[data-tone='early'] #meterTitle,
+#shotUI[data-tone='late'] #meterTitle,
+#shotUI[data-tone='contested'] #meterTitle {
+  color: #f5a573;
+}
+
+#shotUI[data-phase='release'] .meter {
+  opacity: 0.72;
+}
+
+.help #actionHelp {
+  color: #e4e9e3;
+}
+
+/* No animation or scale changes are required for feedback. The existing
+   small-screen story advice rule yields while the release card is visible. */
+
+@media (max-height: 550px) and (min-width: 701px) {
+  #shotUI {
+    bottom: 150px;
+  }
+}
