@@ -130,9 +130,9 @@ export function addPlayer(geometry, player, detail) {
       let cuff = center(h, k, 0.78);
       M('shorts', h, cuff, 0.116, pal.shorts, 0.11);
       M('shorts', center(h, k, 0.69), cuff, 0.118, pal.trim, 0.112);
-      M('thigh', cuff, k, 0.086, pal.skin, 0.083);
+      M('thigh', cuff, center(cuff, k, 1.12), 0.086, pal.skin, 0.083);
       E(k, [0.064, 0.075, 0.069], pal.skin);
-      M('calf', k, f, 0.081, pal.skin, 0.083);
+      M('calf', center(k, f, -0.08), f, 0.081, pal.skin, 0.083);
       E(f, [0.084, 0.11, 0.083], '#edf1ee');
       shoe(shoePoint(0, -0.027, 0.069), [0.105, 0.073, 0.19], pal.shoe);
       shoe(shoePoint(0, -0.065, 0.07), [0.106, 0.032, 0.19], '#30313b');
@@ -146,11 +146,18 @@ export function addPlayer(geometry, player, detail) {
             '#e3ddd2',
           );
       }
-      E(sh, [0.096, 0.104, 0.091], pal.skin);
+      E(sh, [0.106, 0.112, 0.103], pal.skin);
       S(center(j.chest, sh, 0.56), center(j.chest, sh, 0.86), 0.102, pal.trim, 0.083);
-      M('upperArm', sh, el, 0.087, pal.sleeve && tag === 'R' ? pal.sleeve : pal.skin, 0.082);
-      E(el, [0.058, 0.064, 0.061], pal.skin);
-      M('forearm', el, hand, 0.071, pal.skin, 0.065);
+      M(
+        'upperArm',
+        center(sh, el, -0.1),
+        center(sh, el, 1.06),
+        0.087,
+        pal.sleeve && tag === 'R' ? pal.sleeve : pal.skin,
+        0.082,
+      );
+      E(el, [0.061, 0.065, 0.063], pal.sleeve && tag === 'R' ? pal.sleeve : pal.skin);
+      M('forearm', center(el, hand, -0.09), center(el, hand, 1.04), 0.071, pal.skin, 0.065);
       E(hand, [0.058, 0.08, 0.045], pal.skin);
     }
   }
