@@ -291,13 +291,14 @@ function localOptions() {
     careerModifiers: identity.profile?.progress ? buildModifiers(identity.profile.progress) : null,
   };
 }
-function startLocal(practice = false) {
+/** @param {boolean} practice @param {number[]|null} [practiceSpot] */
+function startLocal(practice = false, practiceSpot = null) {
   enableAudio();
   if (!queue.current) leaveRoom();
   setMap(field('map').value);
   setMode(
     practice ? 'practice' : 'ai',
-    createGame({ ...localOptions(), practice, seed: Date.now() >>> 0 }),
+    createGame({ ...localOptions(), practice, practiceSpot, seed: Date.now() >>> 0 }),
   );
   if (queue.current) onlineScreen.revealQueue();
 }

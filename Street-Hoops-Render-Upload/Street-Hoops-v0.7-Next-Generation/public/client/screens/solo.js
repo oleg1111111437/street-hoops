@@ -14,7 +14,7 @@ import {
   storyRule,
 } from './story-presentation.js';
 import { DRILLS, drillMarkers } from '../../shared/training.js';
-import { DEFAULT_TARGET } from '../../shared/game/config.js';
+import { DEFAULT_TARGET, COURT, DUNK_DISTANCE } from '../../shared/game/config.js';
 
 // SVG keeps navigation marks readable without relying on the system font.
 const FORWARD_ICON =
@@ -181,12 +181,14 @@ export function createSoloScreen(ctx) {
         )
         .join(
           '',
-        )}</div><button class="primary" id="freePractice">FREE PRACTICE</button><button class="mode" id="trainLab">MOVE LAB</button><button class="mode" id="trainCPU">PLAY VS CPU</button><button class="ghost" id="courtSettings">COURT & RULES</button>`,
+        )}</div><button class="primary" id="dunkPractice">DUNK PRACTICE</button><p class="note">Start near the basket. Hold shoot and release when DUNK READY appears in the green zone. Free practice, no XP.</p><button class="mode" id="freePractice">FREE PRACTICE</button><button class="mode" id="trainLab">MOVE LAB</button><button class="mode" id="trainCPU">PLAY VS CPU</button><button class="ghost" id="courtSettings">COURT & RULES</button>`,
     );
     /** @type {NodeListOf<HTMLButtonElement>} */ (
       ctx.content.querySelectorAll('button[data-drill]')
     ).forEach((b) => (b.onclick = () => ctx.launchSolo('training', b.dataset.drill || '')));
     if (r) ctx.$('coachDrill').onclick = () => ctx.launchSolo('training', r[1]);
+    ctx.$('dunkPractice').onclick = () =>
+      ctx.startLocal(true, [COURT.hoopX, COURT.hoopZ + DUNK_DISTANCE - 0.15]);
     ctx.$('freePractice').onclick = () => ctx.startLocal(true);
     ctx.$('trainLab').onclick = ctx.startLab;
     ctx.$('trainCPU').onclick = () => ctx.startLocal(false);

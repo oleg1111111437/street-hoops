@@ -1,3 +1,4 @@
+import { isDunkAction } from '../shared/game/config.js';
 import { getAthleteResource } from './athlete-resource.js';
 import {
   add,
@@ -177,7 +178,7 @@ function handGesture(player, side) {
         ) ** 2;
     return gatherGesture(weight);
   }
-  if (shotActions.has(motion.action)) {
+  if (shotActions.has(motion.action) || isDunkAction(motion.action)) {
     const progress = Math.max(
       0,
       Math.min(1, 1 - (motion.actionT || 0) / (motion.actionDur || 0.65)),

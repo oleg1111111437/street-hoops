@@ -1,5 +1,5 @@
 import { shotWindow } from '../shared/game/offense.js';
-import { MAX_SHOT_CHARGE } from '../shared/game/config.js';
+import { MAX_SHOT_CHARGE, canDunk, dunkReady, isDunkAction } from '../shared/game/config.js';
 import { teamOf } from '../simulation.js';
 
 /** @typedef {ReturnType<import('../simulation.js').createGame>} State */
@@ -67,16 +67,27 @@ export function createPlayFeedback() {
         lastWindow = readWindow(state, local, mode);
         const inside = lastWindow && player.charge > lastWindow[0] && player.charge < lastWindow[1];
         const late = lastWindow && player.charge >= lastWindow[1];
+        const ready = state.ball.owner === local && dunkReady(player, state.ball);
         return {
           visible: true,
           phase: 'charge',
           percent: shotPercent(player.charge),
           window: lastWindow,
           tone: inside ? 'perfect' : late ? 'late' : lastWindow === null ? 'contested' : 'neutral',
-          title: inside ? 'RELEASE' : late ? 'LATE' : lastWindow === null ? 'CONTESTED' : 'HOLD',
+          title: inside
+            ? ready
+              ? 'DUNK READY'
+              : 'RELEASE'
+            : late
+              ? 'LATE'
+              : lastWindow === null
+                ? 'CONTESTED'
+                : 'HOLD',
           hint: lastWindow
             ? inside
-              ? 'RELEASE NOW · GREEN TIMING WINDOW'
+              ? ready
+                ? 'DUNK READY · RELEASE NOW'
+                : 'RELEASE NOW · GREEN TIMING WINDOW'
               : late
                 ? 'PAST THE GREEN TIMING WINDOW'
                 : 'RELEASE WHEN THE MARKER REACHES GREEN'
@@ -100,7 +111,7 @@ export function createPlayFeedback() {
                 ? 'late'
                 : 'neutral',
           title: release.label,
-          hint: `YOUR RELEASE · ${release.contest}% CONTEST`,
+          hint: `${isDunkAction(release.shot) ? 'DUNK · ' : ''}YOUR RELEASE · ${release.contest}% CONTEST`,
         };
       }
       return {
@@ -144,10 +155,18 @@ export function controlHints(state, local, bindings) {
     ],
     action: ownBall
       ? [
-          hint('shoot', 'HOLD · RELEASE TO SHOOT'),
+          hint(
+            'shoot',
+            canDunk(state.players[local])
+              ? state.players[local].charging && dunkReady(state.players[local], state.ball)
+                ? 'RELEASE · DUNK READY'
+                : 'HOLD · DUNK WHEN READY'
+              : 'HOLD · RELEASE TO SHOOT',
+          ),
           hint('cross', 'CROSS'),
           hint('spin', 'SPIN'),
-          hint('fake', 'FAKE'),
+          hint('fake', 'PUMP FAKE'),
+          hint('step', 'STEP BACK'),
         ]
       : teamBall
         ? [hint('screen', 'HOLD TO SCREEN'), hint('sprint', 'GET OPEN')]

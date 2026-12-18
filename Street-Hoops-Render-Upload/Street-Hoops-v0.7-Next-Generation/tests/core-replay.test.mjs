@@ -30,8 +30,9 @@ const replayCases = [
       const t = tick % 210;
       return [{ shoot: t < 35, x: t > 133 && t < 153 ? 0.6 : 0, move: t === 165 ? 'spin' : '' }];
     },
-    expected: '28d13c6bc4d319b66823de1ebcd129de5540c41c069608f666e1037151f8d85d',
-    expectedGameplay: 'b9b8489579e7ce67497982b622625c37ae0ff50f7c6d96915fe5531af5ed4e92',
+    // Intentional dunk gather, downward flight and landing recovery; still 4/4 for 8 points.
+    expected: '90249068ce1caaa8035e12532c9cf8ae8cbe537b6bd18c196caa1d364dc62bc2',
+    expectedGameplay: 'bb0f3965ce8f454f6d2b8bb52438e3f74c30f943ce001dde284487d75cc00598',
   },
   {
     name: 'versus CPU',
@@ -136,7 +137,7 @@ for (const replay of replayCases) {
       assert.equal(
         actual.gameplay,
         replay.expectedGameplay,
-        'gameplay matches the pre-repair version',
+        'gameplay matches the reviewed baseline',
       );
     }
   });
