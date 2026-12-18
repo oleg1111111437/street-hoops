@@ -83,21 +83,23 @@ function look(eye, target) {
   ]);
 }
 /** @param {number[]} pos @param {number[]} scale */
-export function mat(pos, scale, ry = 0) {
+export function mat(pos, scale, ry = 0, rx = 0) {
   let c = Math.cos(ry),
     s = Math.sin(ry);
+  const cosPitch = Math.cos(rx),
+    sinPitch = Math.sin(rx);
   return new Float32Array([
     c * scale[0],
     0,
     -s * scale[0],
     0,
+    rx ? s * sinPitch * scale[1] : 0,
+    cosPitch * scale[1],
+    rx ? c * sinPitch * scale[1] : 0,
     0,
-    scale[1],
-    0,
-    0,
-    s * scale[2],
-    0,
-    c * scale[2],
+    s * cosPitch * scale[2],
+    rx ? -sinPitch * scale[2] : 0,
+    c * cosPitch * scale[2],
     0,
     ...pos,
     1,

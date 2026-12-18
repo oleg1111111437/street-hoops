@@ -402,15 +402,32 @@ function legPose(p, locomotion, action, progress, shoot, i) {
 function ballAttachment(p, ball) {
   if (ball?.owner !== p.id) return null;
   const [x, z] = worldToLocal(p, ball.x, ball.z);
-  return { x, y: ball.y, z, hand: heldBall(p)[0], twoHanded: p.charging || p.action === 'fake' };
+  return { x, y: ball.y, z, twoHanded: p.charging || p.action === 'fake' };
+}
+
+/** @param {ReturnType<typeof ballAttachment>} ball @param {number} side */
+function gripWeight(ball, side) {
+  if (!ball) return 0;
+  if (ball.twoHanded) return 1;
+  // When the ball travels through the centre on a crossover, let go first
+  // and receive with the other hand. A sign flip must not teleport wrists.
+  return smooth(clamp((ball.x * side) / 0.23, 0, 1));
 }
 
 /** @param {number[]} hand @param {NonNullable<ReturnType<typeof ballAttachment>>} ball @param {number} side @param {number} hip @param {number} jump */
 function gripHand(hand, ball, side, hip, jump) {
-  const active = ball.hand * side >= 0;
   if (ball.twoHanded) return [ball.x + side * 0.1, ball.y + 0.05 - jump, ball.z - 0.04];
-  if (active) return [ball.x, Math.max(hip - 0.33, ball.y + 0.13) - jump, ball.z - 0.02];
-  return hand;
+  const target = [ball.x, Math.max(hip - 0.3, ball.y + 0.13) - jump, ball.z - 0.02];
+  const weight = gripWeight(ball, side);
+  return hand.map((value, i) => mix(value, target[i], weight));
+}
+
+/** @param {string} action @param {number} progress */
+export function actionRecoveryWeight(action, progress) {
+  const exit = 1 - smooth(clamp((progress - 0.58) / 0.42, 0, 1));
+  // A completed shot begins in its release pose. Other gestures rise from
+  // the existing stance, then recover before the simulation returns to idle.
+  return shotPoses.has(action) ? exit : exit * smooth(clamp(progress / 0.18, 0, 1));
 }
 
 /** @param {MotionPlayer} p @param {ReturnType<typeof locomotionPose>} locomotion @param {string} action @param {number} progress @param {boolean} shoot @param {ReturnType<typeof ballAttachment>} attachment @param {number} i */
@@ -432,6 +449,8 @@ function upperBodyPose(p, locomotion, action, progress, shoot, attachment, i) {
     hip + 0.03 + 0.18 * armBend + 0.12 * armBend * Math.max(0, armSwing / 0.34),
     0.09 + armSwing,
   ];
+  if (p.prev?.stance && !attachment) hand = [side * 0.58, hip + 0.24, 0.24];
+  const neutral = hand;
   if (attachment) {
     hand = gripHand(hand, attachment, side, hip, jump);
   } else if (shoot) {
@@ -470,13 +489,30 @@ function upperBodyPose(p, locomotion, action, progress, shoot, attachment, i) {
     hand = [side * 0.24, hip + 1.18, 0.2];
   } else if (action === 'steal') {
     hand = side === p.hand ? [side * 0.3, hip + 0.35, 0.63] : [side * 0.48, hip + 0.17, 0.15];
-  } else if (p.prev?.stance) {
-    hand = [side * 0.58, hip + 0.24, 0.24];
+  }
+  if (
+    !attachment &&
+    (shoot || ['pass', 'bouncePass', 'lobPass', 'block', 'steal'].includes(action))
+  ) {
+    const weight = actionRecoveryWeight(action, progress);
+    hand = neutral.map((value, j) => mix(value, hand[j], weight));
   }
   let dx = hand.map((v, j) => v - sh[j]),
     d = Math.hypot(...dx);
   if (d > 0.67) hand = sh.map((v, j) => v + (dx[j] * 0.67) / d);
   return { shoulder: sh, elbow: knee(sh, hand, 0.34, 0.34, [side * 0.6, -0.65, -0.25]), hand };
+}
+
+/** @param {MotionPlayer} player @param {number} index */
+export function airborneFootPitch(player, index) {
+  const foot = player.foot?.[index];
+  if (!foot || foot.stance || foot.y <= 0 || !foot.duration) return 0;
+  const phase = clamp(foot.swing / foot.duration, 0, 1);
+  // Toe-off -> dorsiflexion -> neutral at landing, bounded by the actual
+  // swing clearance. Planted feet always keep the original contact transform.
+  const pitch = 0.39 * Math.sin(2 * PI * phase) * Math.sin(PI * phase);
+  const limit = Math.asin(clamp(foot.y / 0.27, 0, 1));
+  return clamp(pitch, -limit, limit);
 }
 
 // State actions and their timers come from simulation. The renderer never chooses
@@ -501,5 +537,5 @@ export function poseFor(p, ball) {
     points['hand' + tag] = arm.hand;
   }
   for (const joint of ['pelvis', 'chest', 'neck', 'head']) points[joint] = rotate(points[joint]);
-  return { points, jump, yaw };
+  return { points, jump, yaw, grip: [-1, 1].map((side) => gripWeight(attachment, side)) };
 }

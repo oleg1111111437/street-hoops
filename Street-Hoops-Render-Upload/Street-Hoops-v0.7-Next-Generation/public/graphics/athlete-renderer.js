@@ -89,7 +89,15 @@ void main() {
   vec3 diffuse = (1.0 - fresnel) * (1.0 - metal) * albedo / PI;
   vec3 direct = (diffuse + specular) * nl * uLight * 3.1;
   vec3 ambient = albedo * mix(vec3(0.22,0.19,0.17),vec3(0.52,0.58,0.68),n.y * 0.5 + 0.5);
-  vec3 color = pow(filmic(direct + ambient),vec3(1.0 / 2.2));
+  // Soft court-side fill and a restrained back light separate limbs, cloth
+  // folds and the athlete's silhouette without bleaching purchased colours.
+  vec3 secondary = normalize(vec3(0.72, 0.38, -0.59));
+  float fillFacing = max(dot(n, secondary), 0.0);
+  vec3 fillTone = mix(vec3(0.67, 0.78, 0.98), uLight, 0.42);
+  vec3 fill = albedo * fillTone * fillFacing * 0.20;
+  float rim = pow(1.0 - nv, 3.0) * fillFacing * (0.25 + 0.75 * rough);
+  vec3 edge = fillTone * rim * 0.028;
+  vec3 color = pow(filmic(direct + ambient + fill + edge),vec3(1.0 / 2.2));
   float fog = clamp((length(uEye - vPosition) - 18.0) / 67.0, 0.0, 0.76);
   gl_FragColor = vec4(mix(color,uSky,fog),alpha);
 }`;

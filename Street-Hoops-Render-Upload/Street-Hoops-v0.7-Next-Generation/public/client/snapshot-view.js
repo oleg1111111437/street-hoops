@@ -1,4 +1,4 @@
-import { blendPlayerMotion } from '../motion.js';
+import { blendPlayerMotion, heldBall, localToWorld } from '../motion.js';
 
 /** @typedef {import('../graphics/scene.js').RenderState} RenderState */
 
@@ -38,9 +38,30 @@ export function createSnapshotView() {
       const ball = { ...state.ball };
       // A catch, pass or release switches the authoritative trajectory immediately.
       if (previous.ball.owner === ball.owner && previous.ball.shooter === ball.shooter) {
-        const blend = 1 - Math.exp(-dt * 37);
-        for (const axis of /** @type {const} */ (['x', 'y', 'z'])) {
-          ball[axis] = previous.ball[axis] + (ball[axis] - previous.ball[axis]) * blend;
+        const owner = state.players.find((player) => player.id === ball.owner);
+        const displayedOwner = players.find((player) => player.id === ball.owner);
+        // The carried ball and rendered hand must follow the same interpolated
+        // body, direction and dribble phase. Do not invent a trajectory for
+        // free balls, or reconstruct sparse/inconsistent legacy state.
+        let attached = false;
+        if (owner && displayedOwner) {
+          const [sx, sy, sz] = heldBall(owner);
+          const [wx, wz] = localToWorld(owner, sx, sz);
+          const [dx, dy, dz] = heldBall(displayedOwner);
+          const [x, z] = localToWorld(displayedOwner, dx, dz);
+          if (
+            Math.hypot(wx - ball.x, sy - ball.y, wz - ball.z) < 0.025 &&
+            [x, dy, z].every(Number.isFinite)
+          ) {
+            Object.assign(ball, { x, y: dy, z });
+            attached = true;
+          }
+        }
+        if (!attached) {
+          const blend = 1 - Math.exp(-dt * 37);
+          for (const axis of /** @type {const} */ (['x', 'y', 'z'])) {
+            ball[axis] = previous.ball[axis] + (ball[axis] - previous.ball[axis]) * blend;
+          }
         }
       }
       viewState = { ...state, players, ball };
