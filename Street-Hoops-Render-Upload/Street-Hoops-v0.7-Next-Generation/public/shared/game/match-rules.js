@@ -1,4 +1,4 @@
-import { clamp } from './config.js';
+import { clamp, isDunkAction } from './config.js';
 import { emit, PLAY_STOP_NOTICES, say } from './events.js';
 import { resetPossession } from './possession.js';
 import { otherTeam, sameTeam, teamOf } from './roster.js';
@@ -52,7 +52,8 @@ export function score(s) {
   if (b.points === 3) s.players[i].stats.threes++;
   s.players[i].takeover = clamp(s.players[i].takeover + 18, 0, 100);
   emit(s, { type: 'ShotScored', player: i, team: teamOf(i), points: b.points });
-  say(s, `+${b.points}  ·  BUCKET`, 1.8, 'score');
+  const dunk = s.feedback?.player === i && isDunkAction(s.feedback.shot);
+  say(s, `+${b.points}  ·  ${dunk ? 'DUNK' : 'BUCKET'}`, 1.8, 'score');
   if (
     !s.practice &&
     s.score[teamOf(i)] >= s.target &&
@@ -102,6 +103,14 @@ export function advanceClock(s, dt) {
 
 /** @param {import('./state.js').GameState} s @param {number} dt */
 export function advanceScorePause(s, dt) {
+  // Finish airborne recovery during the score pause without accepting input
+  // or advancing the match clock. A fast dunk must not freeze at the rim.
+  if (s.feedback?.player === s.ball.shooter && isDunkAction(s.feedback.shot)) {
+    const p = s.players[s.ball.shooter];
+    p.jump = Math.max(0, p.jump - dt);
+    p.actionT = Math.max(0, p.actionT - dt);
+    if (!p.actionT) p.action = 'idle';
+  }
   s.pause -= dt;
   if (s.pause <= 0) check(s, s.next ?? s.possession, 'checkBall');
 }

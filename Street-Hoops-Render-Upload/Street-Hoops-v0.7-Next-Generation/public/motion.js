@@ -1,4 +1,4 @@
-import { IDEAL_RELEASE, clamp } from './shared/game/config.js';
+import { IDEAL_RELEASE, clamp, isDunkAction } from './shared/game/config.js';
 import { MOVES } from './shared/content/moves.js';
 export { MOVES };
 
@@ -317,7 +317,14 @@ const shotPoses = new Set([
   'reverseDunk',
   'contactDunk',
 ]);
-const dunkPoses = new Set(['dunk', 'twoDunk', 'reverseDunk', 'contactDunk']);
+const dunkPoses = new Set([
+  'dunk',
+  'twoDunk',
+  'reverseDunk',
+  'contactDunk',
+  'windmill',
+  'tomahawk',
+]);
 
 /** @param {MotionPlayer} p */
 function locomotionPose(p) {
@@ -387,7 +394,8 @@ function legPose(p, locomotion, action, progress, shoot, i) {
           : shoot
             ? 0.16
             : 0.09);
-    foot[1] = 0.1 + Math.sin(PI * progress) * (action === 'tomahawk' ? 0.24 : 0.13);
+    const tuck = isDunkAction(action) ? (side === p.hand ? 0.24 : 0.34) : 0.13;
+    foot[1] = 0.1 + Math.sin(PI * progress) * tuck;
   }
   let h = rotate([side * 0.14, hip, 0]);
   let leg = foot.map((v, k) => v - h[k]),
@@ -402,22 +410,30 @@ function legPose(p, locomotion, action, progress, shoot, i) {
 function ballAttachment(p, ball) {
   if (ball?.owner !== p.id) return null;
   const [x, z] = worldToLocal(p, ball.x, ball.z);
-  return { x, y: ball.y, z, twoHanded: p.charging || p.action === 'fake' };
+  const gather = p.charging
+    ? smooth(clamp(p.charge / 0.19, 0, 1))
+    : p.action === 'fake'
+      ? Math.sin(PI * movePhase(p)) ** 2
+      : 0;
+  return { x, y: ball.y, z, gather };
 }
 
 /** @param {ReturnType<typeof ballAttachment>} ball @param {number} side */
 function gripWeight(ball, side) {
   if (!ball) return 0;
-  if (ball.twoHanded) return 1;
+  if (ball.gather >= 1) return 1;
   // When the ball travels through the centre on a crossover, let go first
   // and receive with the other hand. A sign flip must not teleport wrists.
-  return smooth(clamp((ball.x * side) / 0.23, 0, 1));
+  return mix(smooth(clamp((ball.x * side) / 0.23, 0, 1)), 1, ball.gather);
 }
 
 /** @param {number[]} hand @param {NonNullable<ReturnType<typeof ballAttachment>>} ball @param {number} side @param {number} hip @param {number} jump */
 function gripHand(hand, ball, side, hip, jump) {
-  if (ball.twoHanded) return [ball.x + side * 0.1, ball.y + 0.05 - jump, ball.z - 0.04];
-  const target = [ball.x, Math.max(hip - 0.3, ball.y + 0.13) - jump, ball.z - 0.02];
+  const target = [
+    ball.x + side * 0.1 * ball.gather,
+    mix(Math.max(hip - 0.3, ball.y + 0.13), ball.y + 0.05, ball.gather) - jump,
+    ball.z - 0.02 - 0.02 * ball.gather,
+  ];
   const weight = gripWeight(ball, side);
   return hand.map((value, i) => mix(value, target[i], weight));
 }
@@ -450,13 +466,19 @@ function upperBodyPose(p, locomotion, action, progress, shoot, attachment, i) {
     0.09 + armSwing,
   ];
   if (p.prev?.stance && !attachment) hand = [side * 0.58, hip + 0.24, 0.24];
+  // The non-dribbling arm protects space while the shoulders sell a fake.
+  // This is a presentation layer; authored move velocity, timing and risk stay untouched.
+  if (attachment && Object.hasOwn(MOVES, action) && action !== 'fake') {
+    const shield = Math.sin(PI * movePhase(p)) ** 2 * (1 - gripWeight(attachment, side));
+    hand = hand.map((value, j) => mix(value, [side * 0.59, hip + 0.34, 0.27][j], shield));
+  }
   const neutral = hand;
   if (attachment) {
     hand = gripHand(hand, attachment, side, hip, jump);
   } else if (shoot) {
     let a = progress,
       lift = (1 - a) * 0.74 + 0.34 * Math.sin(PI * a);
-    let dunk = dunkPoses.has(action);
+    let dunk = isDunkAction(action);
     let rev = action === 'reverse' || action === 'reverseDunk';
     let armX = side * (action === 'windmill' ? 0.15 + 0.4 * Math.sin(a * PI * 2) : 0.19);
     hand = [

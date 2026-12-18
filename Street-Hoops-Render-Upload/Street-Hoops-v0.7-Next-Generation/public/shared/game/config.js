@@ -25,6 +25,33 @@ export const IDEAL_RELEASE = 0.72;
 export const RELEASE_WINDOW = 0.075;
 export const FINISH_DISTANCE = 2.1;
 export const DUNK_DISTANCE = 1.45;
+// Finishing geometry, not an automatic scoring bonus.
+export const DUNK_GATHER_DISTANCE = 0.48;
+export const DUNK_RELEASE_CLEARANCE = 0.15;
+const dunkActions = new Set([
+  'dunk',
+  'twoDunk',
+  'reverseDunk',
+  'contactDunk',
+  'windmill',
+  'tomahawk',
+]);
+/** @param {string} action */
+export const isDunkAction = (action) => dunkActions.has(action);
+
+/** @param {{x:number,z:number,stamina:number}} p */
+export function canDunk(p) {
+  return p.stamina > 35 && Math.hypot(p.x - COURT.hoopX, p.z - COURT.hoopZ) < DUNK_DISTANCE;
+}
+
+/** @param {{x:number,z:number,stamina:number}} p @param {{x:number,y:number,z:number}} ball */
+export function dunkReady(p, ball) {
+  return (
+    canDunk(p) &&
+    ball.y >= COURT.rimY + DUNK_RELEASE_CLEARANCE &&
+    Math.hypot(ball.x - COURT.hoopX, ball.z - COURT.hoopZ) < 0.3
+  );
+}
 
 /** @param {number} value @param {number} min @param {number} max */
 export const clamp = (value, min, max) => Math.max(min, Math.min(max, value));

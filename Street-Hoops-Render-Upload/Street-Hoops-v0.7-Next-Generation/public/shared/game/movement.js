@@ -1,5 +1,5 @@
 import { MOVES, moveBody, gaitUpdate } from '../../motion.js';
-import { COURT, TYPES, clamp } from './config.js';
+import { COURT, TYPES, clamp, canDunk, DUNK_GATHER_DISTANCE } from './config.js';
 import { sameTeam } from './roster.js';
 
 const hypot = Math.hypot;
@@ -55,6 +55,22 @@ export function movePlayer(s, p, opp, input, has, m, dt) {
     sn = Math.sin(p.dir);
   let tx = x * speed,
     tz = z * speed;
+  // A finishing gather takes a short, collision-aware step into reach.
+  // Moving away from the basket overrides the assisted footwork.
+  const hoopX = COURT.hoopX - p.x;
+  const hoopZ = COURT.hoopZ - p.z;
+  const hoopDistance = hypot(hoopX, hoopZ);
+  if (
+    has &&
+    p.charging &&
+    canDunk(p) &&
+    hoopDistance > 0.001 &&
+    (mag < 0.12 || x * hoopX + z * hoopZ >= 0)
+  ) {
+    const approach = clamp((hoopDistance - DUNK_GATHER_DISTANCE) * 7, 0, 2.8);
+    tx = (hoopX / hoopDistance) * approach;
+    tz = (hoopZ / hoopDistance) * approach;
+  }
   if (m) {
     let w = m === MOVES.fake || m === MOVES.jab ? 0.12 : 0.42;
     tx = tx * w + c * body[0] + sn * body[1];

@@ -68,7 +68,7 @@ export type SoloContext = ProfileView & {
   THEMES: typeof import('../../render.js').THEMES;
   launchSolo: (kind: string, index: string | number) => Promise<void>;
   updateAccount: AccountUpdate;
-  startLocal: (practice?: boolean) => void;
+  startLocal: (practice?: boolean, practiceSpot?: number[] | null) => void;
   startLab: () => void;
   hideModal: () => void;
   navigate: (tab: string) => void;
@@ -109,6 +109,6 @@ export type HudContext = Omit<View, 'showToast'> & {
   rankedMatch: boolean;
   rankedReward: Record<string, any> | null;
   startQuickplay: (size?: number) => Promise<void>;
-  startLocal: (practice?: boolean) => void;
+  startLocal: (practice?: boolean, practiceSpot?: number[] | null) => void;
   goMenu: () => void;
 };

@@ -7,7 +7,8 @@ import {
   RELEASE_WINDOW,
   MAX_SHOT_CHARGE,
   FINISH_DISTANCE,
-  DUNK_DISTANCE,
+  dunkReady,
+  canDunk,
   clamp,
   dist,
 } from './config.js';
@@ -74,9 +75,12 @@ function shot(s, p) {
     ? 0.055 * (random(s) - 0.5)
     : (0.29 + random(s) * 0.69) * (random(s) < 0.5 ? -1 : 1);
   let oz = made ? 0.06 * (random(s) - 0.5) : (0.24 + random(s) * 0.45) * (random(s) < 0.5 ? -1 : 1);
+  const release = heldBall(p);
+  const [sx, sz] = localToWorld(p, release[0], release[2]);
+  const sy = release[1];
   let speed = Math.max(hypot(p.vx, p.vz), p.shotSpeed || 0),
     skill = p.skillT > 0 ? p.lastSkill : '',
-    dunk = close && p.stamina > 35 && d < DUNK_DISTANCE;
+    dunk = dunkReady(p, { x: sx, y: sy, z: sz });
   let kind = dunk
     ? contest > 0.4
       ? 'contactDunk'
@@ -108,10 +112,13 @@ function shot(s, p) {
             : skill === 'jab'
               ? 'hop'
               : 'shoot';
-  let release = heldBall(p),
-    [sx, sz] = localToWorld(p, release[0], release[2]),
-    sy = release[1];
-  let flight = dunk ? 0.39 : close ? 0.92 : clamp(0.88 + d * 0.087, 0.96, 1.78);
+  // A dunk must begin above the rim with downward velocity. Short/low
+  // gathers use the existing layup arc instead of an impossible upward dunk.
+  let flight = dunk
+    ? Math.min(0.2, Math.sqrt((2 * (sy - COURT.rimY)) / GRAVITY) * 0.75)
+    : close
+      ? 0.92
+      : clamp(0.88 + d * 0.087, 0.96, 1.78);
   let targetX = COURT.hoopX + offset,
     targetZ = COURT.hoopZ + oz;
   b.x = sx;
@@ -130,7 +137,10 @@ function shot(s, p) {
   p.action = kind;
   p.actionT = p.actionDur = dunk ? 0.78 : close ? 0.64 : 0.58;
   p.jumpDur = dunk ? 0.68 : close ? 0.58 : 0.48;
-  p.jumpHeight = (dunk ? 0.86 : close ? 0.53 : 0.42) * (m.vertical || 1);
+  p.jumpHeight = Math.max(
+    (dunk ? 1.0 : close ? 0.53 : 0.42) * (m.vertical || 1),
+    (p.gatherLift || 0) / 0.98,
+  );
   p.jump =
     p.jumpDur * (1 - Math.asin(clamp((p.gatherLift || 0) / p.jumpHeight, 0, 0.98)) / Math.PI);
   p.gatherLift = 0;
@@ -319,10 +329,10 @@ export function updateShot(s, p, input, dt) {
     p.charge = Math.min(MAX_SHOT_CHARGE, p.charge + dt / 0.82);
     let d = hypot(p.x - COURT.hoopX, p.z - COURT.hoopZ),
       close = d < FINISH_DISTANCE;
-    p.gatherDunk = close && p.stamina > 35 && d < DUNK_DISTANCE;
+    p.gatherDunk = canDunk(p);
     let lift = clamp((p.charge - 0.39) / 0.33, 0, 1);
     p.gatherLift =
-      (p.gatherDunk ? 0.8 : close ? 0.35 : 0.23) *
+      (p.gatherDunk ? 0.96 : close ? 0.35 : 0.23) *
       (p.career?.vertical || 1) *
       lift *
       lift *
