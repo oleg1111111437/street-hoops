@@ -317,7 +317,14 @@ const shotPoses = new Set([
   'reverseDunk',
   'contactDunk',
 ]);
-const dunkPoses = new Set(['dunk', 'twoDunk', 'reverseDunk', 'contactDunk']);
+const dunkPoses = new Set([
+  'dunk',
+  'twoDunk',
+  'reverseDunk',
+  'contactDunk',
+  'windmill',
+  'tomahawk',
+]);
 
 /** @param {MotionPlayer} p */
 function locomotionPose(p) {
@@ -387,7 +394,7 @@ function legPose(p, locomotion, action, progress, shoot, i) {
           : shoot
             ? 0.16
             : 0.09);
-    foot[1] = 0.1 + Math.sin(PI * progress) * (action === 'tomahawk' ? 0.24 : 0.13);
+    foot[1] = 0.1 + Math.sin(PI * progress) * (dunkPoses.has(action) ? 0.25 : 0.13);
   }
   let h = rotate([side * 0.14, hip, 0]);
   let leg = foot.map((v, k) => v - h[k]),
@@ -442,7 +449,7 @@ function upperBodyPose(p, locomotion, action, progress, shoot, attachment, i) {
     let armX = side * (action === 'windmill' ? 0.15 + 0.4 * Math.sin(a * PI * 2) : 0.19);
     hand = [
       armX,
-      hip + 0.48 + lift * (dunk ? 0.79 : 0.65),
+      hip + 0.48 + lift * (dunk ? 1.03 : 0.65),
       rev ? -0.18 : 0.32 + (action === 'tomahawk' ? -0.45 * Math.cos(a * PI) : 0),
     ];
     if (action === 'fadeaway') hand[2] -= 0.25 * Math.sin(a * PI);
