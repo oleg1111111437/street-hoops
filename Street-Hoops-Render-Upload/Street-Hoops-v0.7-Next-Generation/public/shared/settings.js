@@ -167,7 +167,7 @@ export function isBindingCode(code) {
 export function defaultSettings() {
   return {
     quality: 'high',
-    adaptive: true,
+    adaptive: false,
     diagnostics: false,
     reducedMotion: false,
     volume: 0.45,

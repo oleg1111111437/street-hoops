@@ -1,11 +1,30 @@
 import { teamOf } from '../../simulation.js';
-import { canDunk, shotWindow } from '../../shared/game/offense.js';
 import { MAX_SHOT_CHARGE } from '../../shared/game/config.js';
 import { esc } from './ui.js';
 import { MOVES, movePhase } from '../../motion.js';
+import { createPlayFeedback, controlHints, keyLabel } from '../play-feedback.js';
 
 /** @param {import('./types.js').HudContext} ctx */
 export function createHudScreen(ctx) {
+  const playFeedback = createPlayFeedback();
+  let lastHints = '';
+
+  /** @param {{key: string, label: string}[]} hints */
+  function hintHtml(hints) {
+    return hints.map(({ key, label }) => `<kbd>${esc(key)}</kbd> ${esc(label)}`).join(' ');
+  }
+
+  function updateControls() {
+    const hints = controlHints(ctx.state, ctx.local, ctx.settings.keys);
+    const html = [hintHtml(hints.movement), hintHtml(hints.action), hintHtml(hints.team)];
+    const signature = html.join('|');
+    if (signature === lastHints) return;
+    lastHints = signature;
+    ctx.$('movementHelp').innerHTML = html[0];
+    ctx.$('actionHelp').innerHTML = html[1];
+    ctx.$('teamHelp').innerHTML = html[2];
+  }
+
   function renderHud() {
     let p = ctx.state.players[ctx.local];
     ctx.$('introSkip').hidden = ctx.state.phase !== 'intro';
@@ -28,30 +47,25 @@ export function createHudScreen(ctx) {
       p.boostT > 0
         ? Math.ceil(p.boostT) + 's ACTIVE'
         : p.takeover >= 100
-          ? 'T / READY'
+          ? keyLabel(ctx.settings.keys.boost) + ' / READY'
           : Math.round(p.takeover) + '%';
     if (p.boostT > 0) ctx.$('takeover').style.width = (p.boostT / 12) * 100 + '%';
     ctx.$('possession').textContent =
       ctx.state.ball.owner === ctx.local
-        ? canDunk(p) && ctx.state.phase === 'play'
-          ? 'DUNK RANGE · HOLD SHOOT, RELEASE GREEN'
-          : 'YOUR BALL'
+        ? 'YOUR BALL'
         : ctx.state.ball.owner < 0
           ? 'LOOSE BALL'
           : teamOf(ctx.state.ball.owner) === teamOf(ctx.local)
             ? 'TEAM BALL · GET OPEN'
             : 'DEFEND THE BASKET';
-    ctx.$('shotUI').hidden = !p.charging;
-    const dunkReady = ctx.state.ball.owner === ctx.local && canDunk(p);
-    ctx.$('shotUI').classList.toggle('dunk-ready', dunkReady);
-    ctx.$('shotType').textContent = dunkReady ? 'DUNK TIMING' : 'SHOT TIMING';
-    const window = p.charging
-      ? Object.hasOwn(p, 'shotWindow')
-        ? Reflect.get(p, 'shotWindow')
-        : ctx.mode !== 'online' || Object.hasOwn(ctx.state, 'clockMax')
-          ? shotWindow(ctx.state, p)
-          : null
-      : null;
+    const meter = playFeedback.sample(ctx.state, ctx.local, ctx.mode, performance.now());
+    const shotUI = ctx.$('shotUI');
+    shotUI.hidden = !meter.visible;
+    shotUI.dataset.phase = meter.phase;
+    shotUI.dataset.tone = meter.tone;
+    ctx.$('meterTitle').textContent = meter.title;
+    ctx.$('meterHint').textContent = meter.hint;
+    const window = meter.window;
     const zone = ctx.$('meterZone');
     zone.hidden = !window;
     if (window) {
@@ -60,10 +74,11 @@ export function createHudScreen(ctx) {
       zone.style.left = (100 * start) / MAX_SHOT_CHARGE + '%';
       zone.style.width = (100 * (end - start)) / MAX_SHOT_CHARGE + '%';
     }
-    let width = Math.min(100, (p.charge / MAX_SHOT_CHARGE) * 100);
+    const width = meter.percent;
     ctx.$('meterFill').style.width = width + '%';
     ctx.$('meterMarker').style.left = width + '%';
-    ctx.$('meterPercent').textContent = Math.round(p.charge * 100) + '%';
+    ctx.$('meterPercent').textContent = Math.round(width) + '%';
+    updateControls();
     if (ctx.mode === 'lab') updateLab();
     ctx.updateSoloHud();
     if (ctx.state.phase === 'over') showResults();
@@ -110,5 +125,16 @@ export function createHudScreen(ctx) {
       '  ·  COMBO ' +
       (p.comboT > 0 ? p.combo : 0);
   }
-  return { renderHud, showResults, updateLab };
+  return {
+    renderHud,
+    showResults,
+    updateLab,
+    /** @param {import('./types.js').HudContext['state']} state @param {number} local */
+    reset(state, local) {
+      playFeedback.reset(state, local);
+      lastHints = '';
+      ctx.$('shotUI').hidden = true;
+      ctx.$('shotUI').dataset.phase = 'idle';
+    },
+  };
 }

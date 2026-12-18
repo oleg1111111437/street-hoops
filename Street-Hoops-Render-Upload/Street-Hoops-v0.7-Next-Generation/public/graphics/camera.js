@@ -1,6 +1,6 @@
 import { PI, cross, dot, norm, sub } from './geometry.js';
 
-/** @typedef {{angle: number, zoom: number, hero?: boolean}} CameraPreview */
+/** @typedef {{angle: number, zoom: number, hero?: boolean, court?: boolean}} CameraPreview */
 
 export class CourtCamera {
   eye = [0, 5.6, 13];
@@ -34,8 +34,15 @@ export class CourtCamera {
     if (preview) {
       const angle = preview.angle || 0;
       const zoom = preview.zoom || 3.7;
-      eye = [x + Math.sin(angle) * zoom, 1.65, z + Math.cos(angle) * zoom];
-      target = [x - (preview.hero ? 0.7 : 0.65), 1.02, z];
+      if (preview.court) {
+        // A composed venue view for the hub/gallery. Player inspection keeps
+        // the close portrait camera, and gameplay never uses this branch.
+        eye = [Math.sin(angle) * zoom, preview.hero ? 6.8 : 10.2, Math.cos(angle) * zoom];
+        target = [preview.hero ? -2.6 : 0, 0.8, -3.2];
+      } else {
+        eye = [x + Math.sin(angle) * zoom, 1.65, z + Math.cos(angle) * zoom];
+        target = [x - (preview.hero ? 0.7 : 0.65), 1.02, z];
+      }
     }
     this.eye = this.eye.map((value, i) => value + (eye[i] - value) * blend);
     this.target = this.target.map((value, i) => value + (target[i] - value) * blend);

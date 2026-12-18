@@ -30,12 +30,13 @@ export function addPlayer(geometry, player, detail) {
     let off = (v, x, y, z) => [v[0] + x, v[1] + y, v[2] + z];
     M('torso', off(j.pelvis, 0, -0.015, 0), off(j.chest, 0, 0.095, 0), 0.237, pal.jersey, 0.157);
     E(j.pelvis, [0.232, 0.119, 0.155], pal.shorts);
-    E(off(j.chest, 0, 0.07, 0), [0.241, 0.09, 0.139], pal.jersey);
-    M('torso', off(j.pelvis, 0, -0.005, 0), off(j.pelvis, 0, 0.065, 0), 0.238, pal.trim, 0.158);
-    M('neck', off(j.chest, 0, 0.095, 0), off(j.head, 0, -0.118, 0), 0.093, pal.skin, 0.092);
+    E(off(j.chest, 0, 0.055, 0), [0.225, 0.06, 0.134], pal.jersey);
+    M('binding', off(j.pelvis, 0, -0.005, 0), off(j.pelvis, 0, 0.022, 0), 0.219, pal.trim, 0.15);
+    M('neck', off(j.chest, 0, 0.105, 0), off(j.head, 0, -0.16, 0), 0.076, pal.skin, 0.074);
     const face = faceResource(pal.face, pal.hairStyle);
-    E(j.head, [face.w, face.h, 0.124], pal.skin);
-    E(off(j.head, 0, -0.074, 0.039), [face.jaw, 0.095, 0.099], pal.skin);
+    // One head surface avoids the dark overlap ring of a second "jaw ball".
+    // Bespoke faces retain their individual jaw/width relationship and features.
+    E(j.head, [face.w * 0.8 + face.jaw * 0.2, face.h, 0.124], pal.skin);
     for (const part of face.hair)
       E(
         off(j.head, part.offset[0], part.offset[1], part.offset[2]),
@@ -44,19 +45,18 @@ export function addPlayer(geometry, player, detail) {
       );
     if (pal.headband) E(off(j.head, 0, 0.071, 0), [0.142, 0.022, 0.132], pal.headband);
     if (pal.beard) E(off(j.head, 0, -0.116, 0.065), [0.102, 0.045, 0.089], pal.hair);
-    E(off(j.head, 0, -0.064, 0.131), [0.047, 0.008, 0.009], '#60423b');
-    E(off(j.head, 0, 0.005, 0.124), [face.nose, 0.052, 0.045], pal.skin);
+    E(off(j.head, 0, -0.064, 0.122), [0.035, 0.006, 0.007], '#60423b');
+    E(off(j.head, 0, 0.004, 0.124), [face.nose * 0.67, 0.037, 0.026], pal.skin);
     for (let side of [-1, 1]) {
-      E(off(j.head, side * face.eye, 0.037, 0.111), [0.022, 0.013, 0.012], '#dbd0c0');
-      E(off(j.head, side * face.eye, 0.037, 0.123), [0.01, 0.012, 0.006], '#30282b');
+      E(off(j.head, side * face.eye, 0.037, 0.111), [0.017, 0.009, 0.01], '#dbd0c0');
+      E(off(j.head, side * face.eye, 0.037, 0.121), [0.008, 0.008, 0.004], '#30282b');
       E(
         off(j.head, side * (face.eye + 0.003), 0.063, 0.113),
-        [0.029, 0.007, 0.011],
+        [0.027, 0.005, 0.008],
         face.brow ?? pal.hair,
       );
-      E(off(j.head, side * 0.138, -0.01, 0), [0.027, 0.058, 0.035], pal.skin);
+      E(off(j.head, side * 0.133, -0.012, 0), [0.019, 0.037, 0.025], pal.skin);
     }
-    E(off(j.chest, 0, 0.02, 0.15), [0.105, 0.025, 0.022], pal.trim);
     if (detail.jerseyTrim) {
       for (let side of [-1, 1]) {
         S(
@@ -108,10 +108,11 @@ export function addPlayer(geometry, player, detail) {
     ];
     if (detail.jerseyNumber) {
       let pos = center(j.pelvis, j.chest, 0.63);
-      for (let n of segs[number] || segs[1]) {
-        let [a, b] = coords[n];
-        S(off(pos, a[0], a[1], 0.165), off(pos, b[0], b[1], 0.165), 0.009, pal.trim);
-      }
+      for (let z of [0.165, -0.165])
+        for (let n of segs[number] || segs[1]) {
+          let [a, b] = coords[n];
+          S(off(pos, a[0], a[1], z), off(pos, b[0], b[1], z), 0.009, pal.trim);
+        }
     }
     for (let tag of ['L', 'R']) {
       let h = j['hip' + tag],
@@ -129,11 +130,12 @@ export function addPlayer(geometry, player, detail) {
       const shoe = (v, sc, c) => obj('sphere', P(v), sc, c, footYaw);
       let cuff = center(h, k, 0.78);
       M('shorts', h, cuff, 0.116, pal.shorts, 0.11);
-      M('shorts', center(h, k, 0.69), cuff, 0.118, pal.trim, 0.112);
-      M('thigh', cuff, center(cuff, k, 1.12), 0.086, pal.skin, 0.083);
-      E(k, [0.064, 0.075, 0.069], pal.skin);
-      M('calf', center(k, f, -0.08), f, 0.081, pal.skin, 0.083);
-      E(f, [0.084, 0.11, 0.083], '#edf1ee');
+      // Narrow fabric binding follows the hem instead of a separate thick cuff.
+      M('binding', center(h, k, 0.75), cuff, 0.114, pal.trim, 0.108);
+      M('thigh', cuff, k, 0.086, pal.skin, 0.083);
+      E(k, [0.061, 0.057, 0.061], pal.skin);
+      M('calf', k, f, 0.081, pal.skin, 0.083);
+      E(off(f, 0, 0.025, 0), [0.059, 0.082, 0.06], '#edf1ee');
       shoe(shoePoint(0, -0.027, 0.069), [0.105, 0.073, 0.19], pal.shoe);
       shoe(shoePoint(0, -0.065, 0.07), [0.106, 0.032, 0.19], '#30313b');
       if (detail.shoeTrim) {
@@ -146,19 +148,16 @@ export function addPlayer(geometry, player, detail) {
             '#e3ddd2',
           );
       }
-      E(sh, [0.106, 0.112, 0.103], pal.skin);
-      S(center(j.chest, sh, 0.56), center(j.chest, sh, 0.86), 0.102, pal.trim, 0.083);
-      M(
-        'upperArm',
-        center(sh, el, -0.1),
-        center(sh, el, 1.06),
-        0.087,
-        pal.sleeve && tag === 'R' ? pal.sleeve : pal.skin,
-        0.082,
-      );
-      E(el, [0.061, 0.065, 0.063], pal.sleeve && tag === 'R' ? pal.sleeve : pal.skin);
-      M('forearm', center(el, hand, -0.09), center(el, hand, 1.04), 0.071, pal.skin, 0.065);
-      E(hand, [0.058, 0.08, 0.045], pal.skin);
+      E(sh, [0.086, 0.093, 0.081], pal.skin);
+      S(center(j.chest, sh, 0.52), center(j.chest, sh, 0.91), 0.009, pal.trim, 0.008);
+      M('upperArm', sh, el, 0.087, pal.sleeve && tag === 'R' ? pal.sleeve : pal.skin, 0.082);
+      E(el, [0.055, 0.056, 0.055], pal.skin);
+      M('forearm', el, hand, 0.071, pal.skin, 0.065);
+      const direction = hand.map((value, i) => value - el[i]);
+      const length = Math.hypot(...direction) || 1;
+      const palmStart = hand.map((value, i) => value - (direction[i] / length) * 0.062);
+      const palmEnd = hand.map((value, i) => value + (direction[i] / length) * 0.062);
+      M('sphere', palmStart, palmEnd, 0.047, pal.skin, 0.035);
     }
   }
   if (indicator) {

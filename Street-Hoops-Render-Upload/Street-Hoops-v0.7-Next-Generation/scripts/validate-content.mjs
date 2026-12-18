@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import { COSMETIC_SLOTS, HAIR_STYLES, ITEMS } from '../public/competitive.js';
-import { COURT_SCENERY, DEFAULT_THEME, THEMES } from '../public/graphics/court-themes.js';
+import {
+  COURT_SCENERY,
+  DEFAULT_THEME,
+  SURFACE_PATTERNS,
+  THEMES,
+} from '../public/graphics/court-themes.js';
 import { DEFAULT_FACE, FACE_RESOURCES, faceResource } from '../public/graphics/characters.js';
 import { ATTRS } from '../public/progress.js';
-import { CHAPTERS } from '../public/shared/content/chapters.js';
+import { CHAPTERS, STORY_CAMPAIGN } from '../public/shared/content/chapters.js';
 import { MOVES } from '../public/shared/content/moves.js';
 import { AI_DIFFICULTIES } from '../public/shared/game/ai.js';
 import { COURT, MAX_TEAM_SIZE, TYPES } from '../public/shared/game/config.js';
@@ -70,6 +75,7 @@ export function validateContent({
   faces = FACE_RESOURCES,
   themes = THEMES,
   chapters = CHAPTERS,
+  campaign = STORY_CAMPAIGN,
   drills = DRILLS,
   moves = MOVES,
 } = {}) {
@@ -148,7 +154,9 @@ export function validateContent({
       label(theme.name) &&
         label(theme.tag) &&
         palette.every((key) => color.test(colors.get(key) ?? '')) &&
-        colors.size === palette.length + 4 &&
+        colors.size === palette.length + 6 &&
+        label(theme.identity) &&
+        Object.hasOwn(SURFACE_PATTERNS, theme.surface) &&
         COURT_SCENERY.includes(theme.scenery) &&
         ['none', 'traffic', 'snow', 'rain'].includes(theme.ambience),
       `court ${id}: invalid palette or scenery preset`,
@@ -166,6 +174,10 @@ export function validateContent({
       `archetype ${id}: invalid modifiers`,
     );
   }
+  assert.ok(
+    [campaign.title, campaign.tagline, campaign.synopsis, campaign.prologue].every(label),
+    'Invalid story campaign presentation',
+  );
   assert.ok(chapters.length > 0, 'Missing story chapters');
   for (const [index, chapter] of chapters.entries()) {
     assert.ok(Object.hasOwn(themes, chapter.map), `chapter ${index}: missing court ${chapter.map}`);
@@ -184,6 +196,38 @@ export function validateContent({
       chapter.choices.every(([, text, rule]) => label(text) && typeof rule === 'boolean'),
       `chapter ${index}: invalid choice`,
     );
+    assert.ok(
+      [chapter.act, chapter.place, chapter.time, chapter.stakes].every(label) &&
+        [chapter.scout?.style, chapter.scout?.danger, chapter.scout?.plan].every(label) &&
+        [chapter.loss?.line, chapter.loss?.tip].every(label) &&
+        ['opening', 'leading', 'trailing', 'closing'].every((key) =>
+          label(chapter.courtside?.[/** @type {keyof typeof chapter.courtside} */ (key)]),
+        ),
+      `chapter ${index}: incomplete story briefing`,
+    );
+    assert.ok(
+      Array.isArray(chapter.dialogue) &&
+        chapter.dialogue.length >= 2 &&
+        chapter.dialogue.every((line) => [line.speaker, line.role, line.text].every(label)),
+      `chapter ${index}: invalid story dialogue`,
+    );
+    assert.deepEqual(
+      Object.keys(chapter.approaches ?? {}).sort(),
+      chapter.choices.map(([id]) => id).sort(),
+      `chapter ${index}: story approach does not match saved choice IDs`,
+    );
+    for (const [id, approach] of Object.entries(chapter.approaches)) {
+      assert.ok(
+        [
+          approach.title,
+          approach.epilogue,
+          approach.response?.speaker,
+          approach.response?.role,
+          approach.response?.text,
+        ].every(label),
+        `chapter ${index}: incomplete story response for ${id}`,
+      );
+    }
   }
 
   validateIds(Object.keys(drills), 'DRILLS');

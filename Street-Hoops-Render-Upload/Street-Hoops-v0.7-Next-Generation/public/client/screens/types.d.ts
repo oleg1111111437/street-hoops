@@ -80,9 +80,11 @@ export type SoloContext = ProfileView & {
   claimResult: () => boolean;
   goMenu: () => void;
   showPlayer: () => void;
+  previewCourt?: (map: string) => void;
 };
 export type SettingsContext = View & {
   settings: Settings;
+  applyResolution: () => void;
   persist: () => void;
   updateDiagnostics: () => void;
   fallbackRenderer: (reason: string) => void;
@@ -93,6 +95,7 @@ export type SettingsContext = View & {
   report: () => object;
 };
 export type HudContext = Omit<View, 'showToast'> & {
+  settings: Settings;
   state: State;
   local: number;
   mode: string;

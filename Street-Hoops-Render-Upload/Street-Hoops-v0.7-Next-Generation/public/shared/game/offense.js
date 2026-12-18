@@ -17,11 +17,6 @@ import { opponent, sameTeam } from './roster.js';
 
 const hypot = Math.hypot;
 
-/** @param {{x: number, z: number, stamina: number}} p */
-export function canDunk(p) {
-  return p.stamina > 35 && hypot(p.x - COURT.hoopX, p.z - COURT.hoopZ) < DUNK_DISTANCE;
-}
-
 /** @param {import('./state.js').GameState} s @param {import('./state.js').PlayerState} p */
 export function shotContext(s, p) {
   const opp = opponent(s, p);
@@ -81,9 +76,7 @@ function shot(s, p) {
   let oz = made ? 0.06 * (random(s) - 0.5) : (0.24 + random(s) * 0.45) * (random(s) < 0.5 ? -1 : 1);
   let speed = Math.max(hypot(p.vx, p.vz), p.shotSpeed || 0),
     skill = p.skillT > 0 ? p.lastSkill : '',
-    // The player must take off before releasing a dunk. An early release
-    // remains a regular close finish rather than an impossible low dunk.
-    dunk = canDunk(p) && heldBall(p)[1] >= COURT.rimY - 0.1;
+    dunk = close && p.stamina > 35 && d < DUNK_DISTANCE;
   let kind = dunk
     ? contest > 0.4
       ? 'contactDunk'
@@ -326,7 +319,7 @@ export function updateShot(s, p, input, dt) {
     p.charge = Math.min(MAX_SHOT_CHARGE, p.charge + dt / 0.82);
     let d = hypot(p.x - COURT.hoopX, p.z - COURT.hoopZ),
       close = d < FINISH_DISTANCE;
-    p.gatherDunk = canDunk(p);
+    p.gatherDunk = close && p.stamina > 35 && d < DUNK_DISTANCE;
     let lift = clamp((p.charge - 0.39) / 0.33, 0, 1);
     p.gatherLift =
       (p.gatherDunk ? 0.8 : close ? 0.35 : 0.23) *

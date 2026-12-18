@@ -54,7 +54,45 @@ export class WebGLRenderer {
   createResources() {
     const gl = this.gl;
     let vert = `attribute vec3 aPos,aNormal; uniform mat4 uModel,uVP; varying vec3 vN,vP; void main(){vec4 p=uModel*vec4(aPos,1.);vP=p.xyz; vec3 a=uModel[0].xyz,b=uModel[1].xyz,c=uModel[2].xyz;vN=normalize(a*aNormal.x/max(dot(a,a),.000001)+b*aNormal.y/max(dot(b,b),.000001)+c*aNormal.z/max(dot(c,c),.000001));gl_Position=uVP*p;}`;
-    let frag = `precision mediump float;uniform vec3 uColor,uSky,uLight,uEye;uniform float uGlow,uAlpha,uPattern;varying vec3 vN,vP;void main(){vec3 n=normalize(vN);vec3 l=normalize(vec3(-.48,.9,.42));float diff=max(dot(n,l),0.);float back=max(dot(n,normalize(vec3(.8,.35,-.65))),0.);vec3 h=normalize(l+normalize(uEye-vP));float spec=pow(max(dot(n,h),0.),25.);vec3 base=uColor;vec3 linearBase=pow(max(base,vec3(.001)),vec3(2.2));vec3 viewDir=normalize(uEye-vP);float gloss=uPattern>.5?.40:.12;float rough=uPattern>.5?48.:18.;float fresnel=pow(1.-max(dot(n,viewDir),0.),5.);vec3 lit=linearBase*(.38+diff*.76+back*.16)*mix(vec3(1.),pow(uLight,vec3(1.2)),.32);lit+=vec3(.11)*pow(max(dot(n,h),0.),rough)*gloss+linearBase*uGlow+vec3(.035)*fresnel;vec3 c=pow(max(lit,vec3(0.)),vec3(1./2.2));if(uPattern>0.5){float grout=step(.985,fract(vP.x*2.35+floor(vP.z*6.)*.5))+step(.986,fract(vP.z*6.));float grain=sin(vP.x*92.+sin(vP.z*3.)*1.7)*.016+sin(vP.x*21.+vP.z*.7)*.024;c*=.97+grain-grout*.11;vec3 reflected=reflect(-viewDir,n);float glare=pow(max(dot(reflected,l),0.),24.);c+=uLight*(.055*glare+.032*fresnel);}float fog=clamp((length(uEye-vP)-18.)/67.,0.,.76);c=mix(c,uSky,fog);gl_FragColor=vec4(clamp(c,0.,1.),uAlpha);}`;
+    let frag = `
+precision mediump float;
+uniform vec3 uColor,uSky,uLight,uEye;
+uniform float uGlow,uAlpha,uPattern;
+varying vec3 vN,vP;
+void main() {
+  vec3 n=normalize(vN),l=normalize(vec3(-.48,.9,.42));
+  vec3 viewDir=normalize(uEye-vP),h=normalize(l+viewDir);
+  float diff=max(dot(n,l),0.);
+  float back=max(dot(n,normalize(vec3(.8,.35,-.65))),0.);
+  float fresnel=pow(1.-max(dot(n,viewDir),0.),5.);
+  bool wood=uPattern>.5&&uPattern<1.5;
+  bool asphalt=uPattern>1.5&&uPattern<2.5;
+  bool concrete=uPattern>2.5&&uPattern<3.5;
+  bool wet=uPattern>3.5;
+  vec3 base=uColor;
+  if(wood) {
+    float joints=step(.987,fract(vP.x*2.35))+step(.994,fract(vP.z*.65+floor(vP.x*2.35)*.37));
+    float grain=sin(vP.z*48.+sin(vP.x*8.)*.7)*.009+sin(vP.x*17.+vP.z*.5)*.014;
+    base*=.98+grain-joints*.065;
+  } else if(asphalt||wet) {
+    float aggregate=fract(vP.x*43.7)*fract(vP.z*37.1);
+    float patches=sin(vP.x*.73)*sin(vP.z*.51)*.014;
+    base*=.975+aggregate*.045+patches;
+  } else if(concrete) {
+    float mineral=fract(vP.x*21.3)*fract(vP.z*27.9);
+    base*=.985+mineral*.03;
+  }
+  vec3 linearBase=pow(max(base,vec3(.001)),vec3(2.2));
+  float gloss=wet?.38:wood?.22:.045;
+  float rough=wet?64.:wood?42.:16.;
+  vec3 lit=linearBase*(.38+diff*.76+back*.16)*mix(vec3(1.),pow(uLight,vec3(1.2)),.32);
+  lit+=uLight*.15*pow(max(dot(n,h),0.),rough)*gloss+linearBase*uGlow;
+  lit+=uLight*fresnel*(wet?.045:.012);
+  vec3 color=pow(max(lit,vec3(0.)),vec3(1./2.2));
+  float fog=clamp((length(uEye-vP)-18.)/67.,0.,.76);
+  color=mix(color,uSky,fog);
+  gl_FragColor=vec4(clamp(color,0.,1.),uAlpha);
+}`;
     const program = gl.createProgram();
     if (!program) throw Error('Unable to allocate WebGL program');
     this.program = program;

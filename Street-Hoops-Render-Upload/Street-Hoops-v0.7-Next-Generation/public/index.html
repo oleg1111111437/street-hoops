@@ -1,6 +1,373 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Street Hoops — The court is yours</title><link rel="stylesheet" href="style.css"></head><body>
-<canvas id="court" aria-label="3D basketball court"></canvas><div id="vignette"></div><header><div class="brand"><div class="brand-icon">S<span>H</span></div><div>STREET<span>HOOPS</span><small> ROAD TO LEGEND.</small></div></div><div class="header-right"><span id="net">OFFLINE</span><button id="settingsBtn" class="ghost">⚙ SETTINGS</button></div></header>
-<div id="menu" class="overlay"><nav id="nav" aria-label="Main navigation"><button data-nav="home" class="active">HOME</button><button data-nav="online">ONLINE</button><button data-nav="story">STORY</button><button data-nav="training">TRAINING</button><button data-nav="player">MY PLAYER</button><button data-nav="store">STORE</button><button data-nav="settings">SETTINGS</button></nav><main class="menu-inner"><section data-screen="home" class="home-screen"><div class="eyebrow home-kicker">STREET HOOPS</div><h1>OWN THE<br><em>COURT.</em></h1><p class="lead">Build your game. Challenge the streets.</p><div class="mode-buttons home-modes"><button id="homeOnline" class="primary"><div>RANKED 1V1<small>Competitive online basketball</small></div></button><button id="homeCareer" class="career-launch"><div>ROAD TO LEGEND<small>Story · Five rivalries, one championship</small></div></button><button id="homeCPU" class="mode"><div>QUICK MATCH<small>1V1 vs CPU</small></div></button><button id="quickBtn" class="mode"><div>TRAINING<small>Practice shots, dunks and skills</small></div></button></div><div class="home-stat"><div><small>COMPETITIVE RANK</small><strong id="homeRank">UNRANKED</strong><span id="homePoints">Sign in to compete</span></div><div><small>HOOPS COINS</small><strong id="homeCoins">0 HC</strong><button class="ghost" id="accountBtn">SIGN IN</button></div></div></section><section data-screen="play" hidden><div class="eyebrow">PLAY / COURT SELECT</div><h1>YOUR<br><em>GAME.</em></h1><p class="lead">Choose your court and game rules.</p><div class="selection"><div><label for="map">COURT</label><select id="map"></select></div><div><label for="type">ARCHETYPE</label><select id="type"></select></div></div><div class="selection"><div><label for="target">MATCH LENGTH</label><select id="target"></select></div><div><label for="difficulty">CPU LEVEL</label><select id="difficulty"><option value="easy">Rookie</option><option value="normal" selected>Pro</option><option value="hard">Elite</option></select></div></div><div class="selection"><div><label for="rules">POSSESSION</label><select id="rules"><option value="make">Make it, take it</option><option value="alternate">Alternate after score</option></select></div><div><label for="clock">SHOT CLOCK</label><select id="clock"></select></div></div><div class="mode-buttons" style="margin-top:16px"><button id="playOnline" class="primary"><div>PLAY RANKED 1V1<small>Automatic competitive matchmaking</small></div><b>↗</b></button><button id="playAI" class="mode"><div>PLAY VS CPU<small>Offline practice match · Unranked</small></div><b>↗</b></button><button id="practiceBtn" class="mode"><div>TRAINING COURT<small>Practice shots and combos</small></div><b>↗</b></button><button id="labBtn" class="mode"><div>MOVE LAB<small>Master the sixteen skills</small></div><b>↗</b></button></div></section><div hidden><button id="careerBtn">Story</button><button id="onlineBtn">Online</button><button id="appearanceBtn">Appearance</button><button id="storeBtn">Store</button></div></main><div class="map-label"><small>FEATURED COURT</small><strong id="mapTitle">NEON TOKYO</strong><span id="mapTag">ROOFTOP / NIGHT</span></div><div class="version" id="clientBuildLabel">STREET HOOPS / SOURCE · UNBUILT</div></div><pre id="diagnosticHud" hidden aria-label="Performance diagnostics"></pre>
-<section id="hud" hidden><div class="scoreboard"><div class="team"><small id="name0">YOU</small><strong id="score0">0</strong><i class="teamline teal"></i></div><div class="scoremid"><span id="matchTitle"></span><b id="shotclock"></b><small>SHOT CLOCK</small></div><div class="team"><small id="name1">CPU</small><strong id="score1">0</strong><i class="teamline orange"></i></div></div><div id="notice">CHECK BALL</div><div id="shotUI" hidden><div class="meter-label"><span id="shotType">SHOT TIMING</span><b id="meterPercent">0%</b></div><div class="meter"><div id="meterZone" class="green-zone" hidden></div><div id="meterFill"></div><div id="meterMarker"></div></div><small>RELEASE IN THE GREEN ZONE</small></div><div class="bottomhud"><div class="player-info"><small>PLAYER <span id="playerNum">01</span> / <span id="playerType">ALL-AROUND</span></small><div class="statrow"><span>STAMINA</span><b id="staminaText">100</b></div><div class="bar"><i id="stamina"></i></div><div class="statrow"><span>TAKEOVER</span><b id="takeText">0%</b></div><div class="bar takeover"><i id="takeover"></i></div></div><div class="help"><div id="possession">YOUR BALL</div><span><kbd>WASD</kbd> MOVE <kbd>SHIFT</kbd> SPRINT <kbd>SPACE</kbd> SHOOT / DUNK</span><span><kbd>Q E R Z X</kbd> SKILL <kbd>H</kbd> FAKE <kbd>F</kbd> STEAL <kbd>G</kbd> BLOCK <kbd>C</kbd> DEFEND <kbd>T</kbd> BOOST</span><span id="teamHelp"><kbd>B</kbd> PASS <kbd>N</kbd> BOUNCE <kbd>M</kbd> LOB <kbd>Y</kbd> SCREEN</span></div><button id="exitBtn" class="ghost">← MENU</button></div></section>
-<div id="modal" class="modal" hidden><section class="panel"><button id="closeModal" class="close" aria-label="Close">×</button><div id="modalContent"></div></section></div><div id="labPanel" hidden></div><aside id="careerHud" hidden><small id="careerHudTitle"></small><strong id="careerHudDetail"></strong></aside><button id="introSkip" hidden>SKIP INTRO</button><aside id="queueBanner" hidden><span id="queueText"></span><button id="queueDetails" class="ghost">DETAILS</button><button id="cancelQueue" class="ghost">CANCEL</button></aside><div id="toast" role="status" hidden></div>
-<script type="module" src="game.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#101513" />
+    <meta
+      name="description"
+      content="Make your name on the neighborhood court. Play Street Hoops: story, ranked basketball, and free practice in your browser."
+    />
+    <title>Street Hoops — The Court Is Yours</title>
+    <!-- prettier-ignore -->
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <canvas id="court" aria-label="3D basketball court"></canvas>
+    <div id="vignette"></div>
+    <header>
+      <div class="brand" aria-label="Street Hoops">
+        <div class="brand-icon" aria-hidden="true">S<span>H</span></div>
+        <div>STREET<span>HOOPS</span><small> EVERY COURT HAS A STORY.</small></div>
+      </div>
+      <div class="header-right">
+        <span id="net">OFFLINE</span><button id="settingsBtn" class="ghost">⚙ SETTINGS</button>
+      </div>
+    </header>
+    <div id="menu" class="overlay">
+      <aside class="menu-rail" aria-label="Clubhouse">
+        <span class="rail-heading">THE CLUBHOUSE</span>
+        <nav id="nav" aria-label="Main navigation">
+          <button data-nav="home" class="active">
+            <span class="nav-index" aria-hidden="true">00</span>HOME<svg
+              class="nav-mark ui-arrow"
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M3 13 13 3M3 3h10v10" />
+            </svg>
+          </button>
+          <button data-nav="play">
+            <span class="nav-index" aria-hidden="true">01</span>COURTS<svg
+              class="nav-mark ui-arrow"
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M3 13 13 3M3 3h10v10" />
+            </svg>
+          </button>
+          <button data-nav="online">
+            <span class="nav-index" aria-hidden="true">02</span>RANKED<svg
+              class="nav-mark ui-arrow"
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M3 13 13 3M3 3h10v10" />
+            </svg>
+          </button>
+          <button data-nav="story">
+            <span class="nav-index" aria-hidden="true">03</span>STORY<svg
+              class="nav-mark ui-arrow"
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M3 13 13 3M3 3h10v10" />
+            </svg>
+          </button>
+          <button data-nav="training">
+            <span class="nav-index" aria-hidden="true">04</span>TRAINING<svg
+              class="nav-mark ui-arrow"
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M3 13 13 3M3 3h10v10" />
+            </svg>
+          </button>
+          <button data-nav="player">
+            <span class="nav-index" aria-hidden="true">05</span>MY PLAYER<svg
+              class="nav-mark ui-arrow"
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M3 13 13 3M3 3h10v10" />
+            </svg>
+          </button>
+          <button data-nav="store">
+            <span class="nav-index" aria-hidden="true">06</span>STORE<svg
+              class="nav-mark ui-arrow"
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M3 13 13 3M3 3h10v10" />
+            </svg>
+          </button>
+          <button data-nav="settings">
+            <span class="nav-index" aria-hidden="true">07</span>SETTINGS<svg
+              class="nav-mark ui-arrow"
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M3 13 13 3M3 3h10v10" />
+            </svg>
+          </button>
+        </nav>
+        <div class="rail-footer">
+          <span class="rail-ball" aria-hidden="true"></span>
+          <p>A BALL.<br />A COURT.<br />A NAME TO MAKE.</p>
+          <span>STREET HOOPS BASKETBALL</span>
+        </div>
+      </aside>
+      <main class="menu-inner">
+        <section data-screen="home" class="home-screen" aria-label="Home">
+          <div class="home-topline">
+            <div class="eyebrow"><i aria-hidden="true"></i> THE GAME STARTS HERE</div>
+            <span id="homeSession" class="session-label">GUEST SESSION</span>
+          </div>
+          <div class="home-hero">
+            <div class="home-copy">
+              <h1>THE COURT<br /><em>IS YOURS.</em></h1>
+              <p class="lead">Find your rhythm. Earn your place.</p>
+              <button id="homeCareer" class="story-teaser">
+                <span class="story-teaser-kicker"
+                  ><span>STORY MODE</span><span id="homeStoryMeta"></span
+                ></span>
+                <strong id="homeStoryTitle"></strong>
+                <span id="homeStoryDetail" class="story-teaser-detail"></span>
+                <span class="story-teaser-bottom"
+                  ><span id="homeStoryAction">EXPLORE THE STORY</span
+                  ><svg class="ui-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                    <path d="M3 13 13 3M3 3h10v10" /></svg
+                ></span>
+                <span class="story-teaser-progress" aria-hidden="true"
+                  ><i id="homeStoryProgress"></i
+                ></span>
+              </button>
+            </div>
+            <div class="home-visual">
+              <div class="home-court-caption" aria-hidden="true">
+                <span>BUILT ON<br />THE BLACKTOP.</span><i></i
+                ><small>STREET HOOPS / BASKETBALL</small>
+              </div>
+              <div class="map-label">
+                <small>ON THE COURT</small><strong id="mapTitle">NEON TOKYO</strong
+                ><span id="mapTag">ROOFTOP / NIGHT</span
+                ><button id="homeCourts" class="ghost">
+                  EXPLORE COURTS
+                  <svg class="ui-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                    <path d="M3 13 13 3M3 3h10v10" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="home-stat" aria-label="Your player profile">
+            <div>
+              <small>1V1 RANK</small><strong id="homeRank">UNRANKED</strong
+              ><span id="homePoints">Sign in to compete</span>
+            </div>
+            <div class="home-balance">
+              <small>HOOPS COINS</small><strong id="homeCoins">0 HC</strong>
+            </div>
+            <button class="ghost" id="accountBtn">SIGN IN</button>
+          </div>
+          <div class="mode-strip" aria-label="Choose a game mode">
+            <section class="ranked-entry" aria-labelledby="rankedHomeTitle">
+              <div class="mode-heading">
+                <span class="mode-number" aria-hidden="true">01</span>
+                <div>
+                  <h2 id="rankedHomeTitle">TAKE ON THE WORLD.</h2>
+                  <p>Real opponents. Your own rank.</p>
+                </div>
+              </div>
+              <div class="ranked-entry-actions">
+                <button id="homeOnline" class="primary">
+                  PLAY RANKED 1V1
+                  <svg class="ui-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                    <path d="M3 13 13 3M3 3h10v10" />
+                  </svg></button
+                ><button id="homeOnlineTeam" class="ghost" aria-label="Play ranked 2v2">
+                  2V2
+                  <svg class="ui-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                    <path d="M3 13 13 3M3 3h10v10" />
+                  </svg>
+                </button>
+              </div>
+            </section>
+            <button id="homeCPU" class="mode-entry">
+              <span class="mode-number" aria-hidden="true">02</span><strong>1V1 VS CPU</strong
+              ><span>Choose your court.<br />Find your level.</span
+              ><b
+                >SET UP MATCH
+                <svg class="ui-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                  <path d="M3 13 13 3M3 3h10v10" /></svg
+              ></b>
+            </button>
+            <button id="quickBtn" class="mode-entry">
+              <span class="mode-number" aria-hidden="true">03</span><strong>TRAINING</strong
+              ><span>Work on your shot.<br />Build your game.</span
+              ><b
+                >HIT THE COURT
+                <svg class="ui-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                  <path d="M3 13 13 3M3 3h10v10" /></svg
+              ></b>
+            </button>
+          </div>
+        </section>
+        <section data-screen="play" class="court-screen" hidden aria-label="Court and match setup">
+          <div class="court-heading">
+            <div>
+              <div class="eyebrow">OPEN COURTS / <span id="courtCount"></span></div>
+              <h1>FIND YOUR<br /><em>HOME COURT.</em></h1>
+            </div>
+            <button id="courtBack" class="ghost">
+              <svg class="ui-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <path d="M13 8H3m5-5L3 8l5 5" />
+              </svg>
+              HOME
+            </button>
+          </div>
+          <div class="court-layout">
+            <section class="court-collection" aria-label="Choose a court">
+              <div id="courtGallery" class="court-gallery"></div>
+              <p class="court-gallery-note">
+                <span class="court-gallery-hint">Scroll across to explore every location. </span>
+                Select a location to preview the court.
+              </p>
+            </section>
+            <section class="court-setup" aria-labelledby="courtName">
+              <div class="court-selected-kicker">YOUR NEXT RUN</div>
+              <h2 id="courtName"></h2>
+              <p id="courtIdentity"></p>
+              <div class="selection">
+                <div>
+                  <label for="map">COURT</label
+                  ><select id="map"></select>
+                </div>
+              </div>
+              <div class="selection">
+                <div>
+                  <label for="type">ARCHETYPE</label
+                  ><select id="type"></select>
+                </div>
+                <div>
+                  <label for="difficulty">CPU LEVEL</label
+                  ><select id="difficulty">
+                    <option value="easy">Rookie</option>
+                    <option value="normal" selected>Pro</option>
+                    <option value="hard">Elite</option>
+                  </select>
+                </div>
+              </div>
+              <div class="selection">
+                <div>
+                  <label for="target">MATCH LENGTH</label
+                  ><select id="target"></select>
+                </div>
+                <div>
+                  <label for="clock">SHOT CLOCK</label
+                  ><select id="clock"></select>
+                </div>
+              </div>
+              <div class="selection">
+                <div>
+                  <label for="rules">POSSESSION</label
+                  ><select id="rules">
+                    <option value="make">Make it, take it</option>
+                    <option value="alternate">Alternate after score</option>
+                  </select>
+                </div>
+              </div>
+              <div class="court-actions">
+                <button id="playAI" class="primary">
+                  PLAY VS CPU
+                  <svg class="ui-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                    <path d="M3 13 13 3M3 3h10v10" />
+                  </svg></button
+                ><button id="practiceBtn" class="mode">FREE PRACTICE</button
+                ><button id="labBtn" class="ghost">MOVE LAB</button>
+              </div>
+              <div class="court-online">
+                <p>Ready for a real opponent?</p>
+                <button id="playOnline" class="ghost">
+                  PLAY RANKED 1V1
+                  <svg class="ui-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                    <path d="M3 13 13 3M3 3h10v10" />
+                  </svg></button
+                ><small>Ranked matchmaking sets the court and rules.</small>
+              </div>
+            </section>
+          </div>
+        </section>
+        <div hidden>
+          <button id="careerBtn">Story</button><button id="onlineBtn">Online</button
+          ><button id="appearanceBtn">Appearance</button><button id="storeBtn">Store</button>
+        </div>
+      </main>
+      <div class="version" id="clientBuildLabel">STREET HOOPS / SOURCE · UNBUILT</div>
+    </div>
+    <pre id="diagnosticHud" hidden aria-label="Performance diagnostics"></pre>
+    <section id="hud" hidden>
+      <div class="scoreboard">
+        <div class="team">
+          <small id="name0">YOU</small><strong id="score0">0</strong><i class="teamline teal"></i>
+        </div>
+        <div class="scoremid">
+          <span id="matchTitle"></span><b id="shotclock"></b><small>SHOT CLOCK</small>
+        </div>
+        <div class="team">
+          <small id="name1">CPU</small><strong id="score1">0</strong><i class="teamline orange"></i>
+        </div>
+      </div>
+      <div id="notice">CHECK BALL</div>
+      <div id="shotUI" hidden>
+        <div class="meter-label">
+          <span id="meterTitle">SHOT TIMING</span><b id="meterPercent">0%</b>
+        </div>
+        <div class="meter">
+          <div id="meterZone" class="green-zone" hidden></div>
+          <div id="meterFill"></div>
+          <div id="meterMarker"></div>
+        </div>
+        <small id="meterHint">RELEASE IN THE GREEN ZONE</small>
+      </div>
+      <div class="bottomhud">
+        <div class="player-info">
+          <small
+            >PLAYER <span id="playerNum">01</span> / <span id="playerType">ALL-AROUND</span></small
+          >
+          <div class="statrow"><span>STAMINA</span><b id="staminaText">100</b></div>
+          <div class="bar"><i id="stamina"></i></div>
+          <div class="statrow"><span>TAKEOVER</span><b id="takeText">0%</b></div>
+          <div class="bar takeover"><i id="takeover"></i></div>
+        </div>
+        <div class="help">
+          <div id="possession">YOUR BALL</div>
+          <span id="movementHelp"></span>
+          <span id="actionHelp"></span>
+          <span id="teamHelp"></span>
+        </div>
+        <button id="exitBtn" class="ghost">
+          <svg class="ui-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <path d="M13 8H3m5-5L3 8l5 5" />
+          </svg>
+          MENU
+        </button>
+      </div>
+    </section>
+    <div id="modal" class="modal" hidden>
+      <section class="panel" role="dialog" aria-modal="true" aria-label="Game menu" tabindex="-1">
+        <button id="closeModal" class="close" aria-label="Close">×</button>
+        <div id="modalContent"></div>
+      </section>
+    </div>
+    <div id="labPanel" hidden></div>
+    <aside id="careerHud" hidden>
+      <small id="careerHudTitle"></small><strong id="careerHudDetail"></strong>
+    </aside>
+    <button id="introSkip" hidden>SKIP INTRO</button>
+    <aside id="queueBanner" hidden>
+      <span id="queueText"></span><button id="queueDetails" class="ghost">DETAILS</button
+      ><button id="cancelQueue" class="ghost">CANCEL</button>
+    </aside>
+    <div id="toast" role="status" hidden></div>
+    <script type="module" src="game.js"></script>
+  </body>
+</html>

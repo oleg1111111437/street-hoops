@@ -5,9 +5,9 @@
 body {
   margin: 0;
   overflow: hidden;
-  background: #101820;
-  color: #eef6f4;
-  font-family: Inter, Arial, Helvetica, sans-serif;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: 'Helvetica Neue', Arial, Helvetica, sans-serif;
   font-size: 14px;
 }
 
@@ -23,6 +23,32 @@ h1 {
   line-height: 0.88;
   margin: 19px 0 16px;
   text-shadow: 0 10px 40px #0005;
+}
+
+button,
+select,
+input,
+textarea,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  touch-action: manipulation;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0s !important;
+  }
 }
 
 [hidden] {

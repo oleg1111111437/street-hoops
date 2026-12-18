@@ -13,85 +13,6 @@
   background: radial-gradient(ellipse at 60% 48%, transparent 40%, #070d2066 100%);
 }
 
-header {
-  position: fixed;
-  z-index: 5;
-  top: 0;
-  left: 0;
-  right: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 18px 30px;
-  background: linear-gradient(#090e1ddc, transparent);
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-weight: 900;
-  font-size: 21px;
-  font-style: italic;
-  letter-spacing: -0.8px;
-}
-
-.brand span {
-  color: var(--teal);
-}
-
-.brand small {
-  display: block;
-  color: #a6bbc9;
-  font-size: 8px;
-  font-style: normal;
-  letter-spacing: 2px;
-  margin-top: 3px;
-}
-
-.brand-icon {
-  font-size: 23px;
-  background: #1a2934;
-  border: 1px solid #78f3cd66;
-  padding: 6px 9px;
-  transform: skew(-8deg);
-  border-radius: 4px;
-}
-
-.header-right {
-  display: flex;
-  align-items: center;
-  gap: 17px;
-  font-size: 10px;
-  font-weight: bold;
-  letter-spacing: 1.6px;
-}
-
-#net {
-  color: #c3dfda;
-}
-
-.overlay {
-  position: fixed;
-  inset: 0;
-  background: linear-gradient(90deg, #09121fee 0%, #09121fd4 26%, #09121f69 53%, transparent 83%);
-  pointer-events: none;
-}
-
-.menu-inner {
-  position: absolute;
-  top: 142px;
-  transform: none;
-  left: 5.5%;
-  width: min(460px, 48vw);
-  pointer-events: auto;
-  max-height: calc(100vh - 178px);
-  overflow-y: auto;
-  scrollbar-width: thin;
-  padding-right: 12px;
-  overflow-x: hidden;
-}
-
 .eyebrow {
   font-size: 10px;
   font-weight: 800;
@@ -154,47 +75,6 @@ input {
 
 select:hover {
   border-color: #75dbc0;
-}
-
-.map-label {
-  position: absolute;
-  right: 4.5%;
-  bottom: 11%;
-  text-align: right;
-  text-shadow: 0 3px 12px #0008;
-}
-
-.map-label small,
-.map-label span {
-  display: block;
-  font-size: 10px;
-  letter-spacing: 2px;
-  font-weight: 800;
-  color: #d0dfeb;
-}
-
-.map-label strong {
-  display: block;
-  font-size: clamp(24px, 4vw, 48px);
-  font-weight: 1000;
-  font-style: italic;
-  letter-spacing: -1.6px;
-  margin: 4px 0;
-}
-
-.version {
-  position: absolute;
-  left: 30px;
-  bottom: 15px;
-  color: #99b2bf;
-  font-size: 9px;
-  letter-spacing: 1.5px;
-  font-weight: 700;
-}
-
-.version span {
-  margin-left: 10px;
-  color: #78909a;
 }
 
 #hud {
@@ -575,42 +455,6 @@ body.char-studio .panel {
 
 body.char-studio #menu {
   visibility: hidden;
-}
-
-.career-launch {
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  text-align: left;
-  background: #192637;
-  color: #f0d7b1;
-  border: 0;
-  border-radius: 4px;
-  padding: 13px 15px;
-  font-weight: 900;
-  box-shadow: 0 6px 25px #e6a75927;
-}
-
-.career-launch > span {
-  font-size: 20px;
-}
-
-.career-launch div {
-  flex: 1;
-  letter-spacing: 1px;
-}
-
-.career-launch small {
-  display: block;
-  color: #b4bec6;
-  letter-spacing: 0;
-  font-size: 10px;
-  font-weight: 700;
-  margin-top: 3px;
-}
-
-.career-launch b {
-  font-size: 22px;
 }
 
 .career-ui .modal {
@@ -1040,85 +884,6 @@ body.char-studio #menu {
   margin-top: 3px;
 }
 
-#menu.overlay {
-  background: linear-gradient(90deg, #090e17f5 0%, #090e17e0 27%, #090e1770 51%, transparent 84%);
-}
-
-#nav {
-  pointer-events: auto;
-  position: absolute;
-  top: 76px;
-  left: 4.5%;
-  right: 4.5%;
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
-  border-bottom: 1px solid #d6c6a342;
-  background: #101824e8;
-  padding: 0 10px;
-  max-width: calc(100vw - 32px);
-}
-
-#nav button {
-  flex: 1;
-  white-space: nowrap;
-  padding: 14px 12px;
-  border: 0;
-  border-bottom: 3px solid transparent;
-  color: #b8c2cb;
-  font-size: 12px;
-  letter-spacing: 1.3px;
-  font-weight: 900;
-  background: transparent;
-}
-
-#nav button.active,
-#nav button:hover {
-  color: #f1d7af;
-  border-bottom-color: #e8c58e;
-}
-
-.home-stat {
-  display: grid;
-  grid-template-columns: 1.1fr 1fr;
-  gap: 12px;
-  margin: 12px 0 19px;
-  padding: 14px 16px;
-  border: 1px solid #bca47b45;
-  background: #111b26d9;
-  border-radius: 4px;
-}
-
-.home-stat div {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.home-stat small {
-  font-size: 9px;
-  letter-spacing: 1.3px;
-  color: #c3b9ab;
-  font-weight: 800;
-}
-
-.home-stat strong {
-  font-size: 21px;
-  font-style: italic;
-  color: #efdfc3;
-}
-
-.home-stat span {
-  font-size: 11px;
-  color: #b2c2cd;
-}
-
-.home-stat .ghost {
-  padding: 5px 8px;
-  align-self: start;
-  margin-top: 3px;
-}
-
 .store-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -1237,18 +1002,6 @@ body.char-studio #menu {
   line-height: 1.55;
 }
 
-.menu-inner h1 {
-  letter-spacing: -0.05em;
-  font-size: clamp(40px, 4.7vw, 68px);
-  white-space: normal;
-  line-height: 0.96;
-  overflow-wrap: normal;
-}
-
-.menu-inner .lead {
-  max-width: 100%;
-}
-
 #introSkip {
   position: fixed;
   right: 26px;
@@ -1262,32 +1015,4 @@ body.char-studio #menu {
 
 #introSkip[hidden] {
   display: none;
-}
-
-/* Street Hoops home: a compact, action-first sports broadcast layout. */
-#menu.overlay {
-  background: linear-gradient(90deg, #090d16fa 0%, #090d16ed 32%, #090d1670 59%, #090d1615 100%);
-}
-.home-screen .home-kicker { color: #ffb34e; font-size: 13px; letter-spacing: 0.27em; }
-.home-screen h1 { font-size: clamp(52px, 6.5vw, 100px); font-weight: 1000; line-height: .87; }
-.home-screen h1 em { color: #ffb34e; }
-.home-screen .lead { font-size: 16px; }
-.home-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.home-modes button { min-height: 84px; border-radius: 12px; align-items: flex-end; padding: 16px; }
-.home-modes button:hover { transform: translateY(-2px); }
-.home-modes button > div { font-size: 17px; }
-.home-modes button small { font-size: 12px; line-height: 1.25; opacity: .9; }
-.home-modes #homeOnline { grid-column: 1/-1; min-height: 93px; background: linear-gradient(105deg, #ffae42, #ffe2a1); color: #1b1411; }
-.home-modes #homeOnline > div { font-size: 27px; }
-.home-modes #homeCareer { grid-column: 1/-1; color: #f2f4ff; background: linear-gradient(110deg, #403057, #202b42); border-color: #bfb0ec66; }
-.home-screen .home-stat { border-radius: 12px; border-color: #8899b333; background: #101725d4; }
-.story-dialogue { display: grid; gap: 10px; margin: 14px 0; }
-.story-dialogue p { margin: 0; padding: 13px 15px; border-radius: 8px; background: #273545; font-size: 15px; line-height: 1.5; }
-.story-dialogue p + p { background: #392d36; }
-.story-stakes { font-size: 16px; font-weight: 800; color: #ffcb82; margin: 18px 0; }
-#shotUI.dunk-ready .meter-label { color: #ffb34e; }
-#shotUI.dunk-ready .meter { outline: 2px solid #ffb34e; outline-offset: 3px; }
-@media (max-width: 700px) {
-  .home-screen h1 { font-size: clamp(48px, 10vw, 68px); }
-  .home-modes button { min-height: 76px; padding: 12px; }
 }

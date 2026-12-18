@@ -4,8 +4,11 @@ import { createStoreScreen } from './screens/store.js';
 import { createSoloScreen } from './screens/solo.js';
 import { createSettingsScreen } from './screens/settings.js';
 import { createFrameLoop } from './frame-loop.js';
+import { createAdaptiveResolution } from './resolution-policy.js';
 import { createNavigation } from './navigation.js';
 import { createHudScreen } from './screens/hud.js';
+import { createHomeScreen } from './screens/home.js';
+import { createDialogFocus, isInterfaceControl } from './dialog-focus.js';
 import { TEAM_GAME_PLAYERS } from '../shared/game/roster.js';
 import { wireErrors } from '../shared/protocol.js';
 import { createRankedQueue } from './ranked.js';
@@ -23,7 +26,7 @@ import { createGame, blankInput, TYPES, teamOf } from '../simulation.js';
 import { Renderer, THEMES } from '../render.js';
 import { MOVES, heldBall, localToWorld } from '../motion.js';
 import { appearance } from '../competitive.js';
-import { normalizeInput } from './input.js';
+import { createInputBuffer } from './input.js';
 import { createLocalRuntime } from './local-runtime.js';
 import { createSnapshotView } from './snapshot-view.js';
 import { createAudioCues } from './audio-cues.js';
@@ -51,6 +54,21 @@ const menu = $('menu'),
   hud = $('hud'),
   modal = $('modal'),
   content = $('modalContent');
+let homeScreen = /** @type {ReturnType<typeof createHomeScreen> | null} */ (null);
+const dialogFocus = createDialogFocus({
+  modal,
+  panel: /** @type {HTMLElement} */ (modal.querySelector('.panel')),
+  background: [
+    menu,
+    hud,
+    /** @type {HTMLElement} */ (document.querySelector('header')),
+    $('labPanel'),
+    $('careerHud'),
+    $('introSkip'),
+    $('queueBanner'),
+  ],
+  fallback: () => document.querySelector('#nav [data-nav="home"]'),
+});
 const versionLabel =
   document.getElementById('clientBuildLabel') ?? document.querySelector('.version');
 if (versionLabel) versionLabel.textContent = 'STREET HOOPS / ' + buildLabel();
@@ -75,12 +93,13 @@ try {
 }
 const storage = createStorage();
 const settings = loadSettings(storage);
+const resolutionPolicy = createAdaptiveResolution();
 renderer.quality = settings.quality;
 renderer.adaptiveScale = 1;
 let mode = 'menu';
 let state = createGame({ practice: true });
 let local = 0;
-const keys = new Set();
+const keys = createInputBuffer();
 /** @type {{running: boolean, slots: ({connected?: boolean}|null)[]}|null} */
 let room = null;
 let reconnecting = false;
@@ -138,9 +157,7 @@ const diag = {
   renderer: renderer.software ? 'Canvas 2D' : 'WebGL',
   scale: 1,
 };
-let lastHud = 0,
-  slowWindows = 0,
-  fastWindows = 0;
+let lastHud = 0;
 try {
   localAppearance = appearance(JSON.parse(storage.getItem('sh-appearance') || '{}'));
 } catch {}
@@ -184,6 +201,7 @@ function showModal(kind, html) {
   document.body.classList.toggle('char-studio', kind === 'appearance' || kind === 'store-preview');
   content.innerHTML = html;
   modal.hidden = false;
+  dialogFocus.open();
   keys.clear();
   return active;
 }
@@ -195,15 +213,19 @@ function hideModal() {
   const home = document.querySelector('[data-screen=home]');
   renderer.preview =
     mode === 'menu' && home instanceof HTMLElement && !home.hidden
-      ? { angle: 0, zoom: 4.7, hero: true }
-      : null;
+      ? { angle: 0.48, zoom: 16.8, hero: true, court: true }
+      : mode === 'menu' && menu.dataset.menuScreen === 'play'
+        ? { angle: 0.32, zoom: 18.5, court: true }
+        : null;
   if (mode === 'menu') {
+    setMap(field('map').value);
     style[0] = identity.profile?.style || localAppearance;
     style[1] = {};
     style[2] = {};
     style[3] = {};
   }
   modal.hidden = true;
+  dialogFocus.close(mode === 'menu');
   keys.clear();
 }
 /** @param {string} k */
@@ -212,12 +234,15 @@ function setMap(k) {
   renderer.setTheme(name);
   $('mapTitle').textContent = THEMES[name].name.toUpperCase();
   $('mapTag').textContent = THEMES[name].tag;
+  homeScreen?.updateCourt(name);
 }
 /** @param {string} m @param {GameState} s */
 function setMode(m, s, id = 0) {
   mode = m;
   state = s;
   local = id;
+  applyResolution();
+  hudScreen.reset(s, id);
   renderer.preview = null;
   if (m === 'menu' || ['ai', 'practice', 'lab'].includes(m)) {
     style[0] = identity.profile?.style || localAppearance;
@@ -235,6 +260,7 @@ function setMode(m, s, id = 0) {
   menu.hidden = m !== 'menu';
   hud.hidden = m === 'menu';
   hideModal();
+  if (m !== 'menu') canvas.focus({ preventScroll: true });
   $('name0').textContent = m === 'online' ? (teamOf(id) === 0 ? 'YOUR TEAM' : 'OPPONENTS') : 'YOU';
   $('name1').textContent =
     m === 'online'
@@ -293,17 +319,20 @@ function goMenu(keepSearch = false) {
 function input() {
   if (
     !modal.hidden ||
-    document.activeElement?.tagName === 'INPUT' ||
-    document.activeElement?.tagName === 'SELECT'
-  )
+    document.visibilityState === 'hidden' ||
+    !document.hasFocus() ||
+    isInterfaceControl(document.activeElement)
+  ) {
+    keys.clear();
     return blankInput();
+  }
   let pad;
   try {
     pad = Array.from(navigator.getGamepads?.() || []).find(
       (candidate) => candidate?.connected && candidate.mapping === 'standard',
     );
   } catch {}
-  return normalizeInput(keys, settings.keys, pad, labTicks > 0 ? labPulse : '');
+  return keys.sample(settings.keys, pad, labTicks > 0 ? labPulse : '');
 }
 const transport = createTransport({
   url: offline ? null : `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`,
@@ -333,8 +362,7 @@ const identity = createAccount({
   onSettings(next) {
     Object.assign(settings, next);
     saveSettings(storage, settings);
-    renderer.quality = settings.quality;
-    renderer.adaptiveScale = 1;
+    applyResolution();
     updateDiagnostics();
   },
   onSettingsError: settingsSaveFailed,
@@ -606,6 +634,12 @@ function persist() {
   identity.saveSettings(settings);
 }
 
+function applyResolution() {
+  renderer.quality = settings.quality;
+  renderer.adaptiveScale = resolutionPolicy.reset();
+  renderer.resize();
+}
+
 /** @param {unknown} error */
 function settingsSaveFailed(error) {
   if (error instanceof ConnectionError && error.code === 'ACCOUNT_CHANGED') return;
@@ -709,6 +743,10 @@ const storeScreen = createStoreScreen({
   },
 });
 const soloScreen = createSoloScreen({
+  previewCourt(map) {
+    renderer.setTheme(courtThemeId(map));
+    renderer.preview = { angle: 0.32, zoom: 18.5, court: true };
+  },
   updateAccount,
   requireAccount,
   get account() {
@@ -746,6 +784,7 @@ const soloScreen = createSoloScreen({
   },
 });
 const settingsScreen = createSettingsScreen({
+  applyResolution,
   showModal,
   settings,
   $,
@@ -767,6 +806,7 @@ const settingsScreen = createSettingsScreen({
   showToast,
 });
 const hudScreen = createHudScreen({
+  settings,
   get state() {
     return state;
   },
@@ -807,6 +847,15 @@ const hudScreen = createHudScreen({
   startLocal,
   goMenu,
 });
+homeScreen = createHomeScreen({
+  selectCourt(id) {
+    field('map').value = id;
+    setMap(id);
+  },
+  offline,
+});
+homeScreen.updateProfile(identity.profile);
+homeScreen.updateCourt(field('map').value);
 $('careerBtn').onclick = soloScreen.showStory;
 $('labBtn').onclick = startLab;
 $('appearanceBtn').onclick = storeScreen.openAppearance;
@@ -816,6 +865,9 @@ $('quickBtn').onclick = soloScreen.openTraining;
 $('homeCareer').onclick = soloScreen.showStory;
 $('homeCPU').onclick = () => navigate('play');
 $('homeOnline').onclick = () => startQuickplay(1);
+$('homeOnlineTeam').onclick = () => startQuickplay(2);
+$('homeCourts').onclick = () => navigate('play');
+$('courtBack').onclick = () => navigate('home');
 $('playOnline').onclick = () => startQuickplay(1);
 $('nav')
   .querySelectorAll('button')
@@ -850,6 +902,7 @@ window.addEventListener('keydown', (e) => {
     settingsScreen.bindings();
     return;
   }
+  if (dialogFocus.trap(e)) return;
   if (e.code === 'Escape') {
     if (!modal.hidden) {
       if (queue.current && navigation.kind === 'quick-search') onlineScreen.minimizeSearch();
@@ -858,21 +911,24 @@ window.addEventListener('keydown', (e) => {
     } else if (mode !== 'menu') settingsScreen.openSettings();
     return;
   }
+  if (mode === 'menu' || !modal.hidden || isInterfaceControl(document.activeElement)) return;
   if (
     Object.values(settings.keys).includes(e.code) ||
     e.code === 'ShiftRight' ||
     e.code === 'AltRight'
   ) {
-    if (!['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName ?? '')) {
-      e.preventDefault();
-      keys.add(e.code);
-      enableAudio();
-    }
+    e.preventDefault();
+    keys.press(e.code, settings.keys);
+    enableAudio();
   }
 });
-window.addEventListener('keyup', (e) => keys.delete(e.code));
+window.addEventListener('keyup', (e) => keys.release(e.code));
 window.addEventListener('blur', () => keys.clear());
 document.addEventListener('visibilitychange', () => keys.clear());
+window.addEventListener('resize', () => {
+  renderer.resize();
+  settingsScreen.updateResolutionStatus();
+});
 let canvasBindings = new AbortController();
 bindCanvas();
 function bindCanvas() {
@@ -880,10 +936,12 @@ function bindCanvas() {
   canvasBindings = new AbortController();
   const options = { signal: canvasBindings.signal };
   drag = null;
+  canvas.tabIndex = -1;
   canvas.addEventListener(
     'pointerdown',
     (e) => {
       if (mode === 'menu') return;
+      canvas.focus({ preventScroll: true });
       drag = e.clientX;
       canvas.setPointerCapture(e.pointerId);
     },
@@ -939,7 +997,7 @@ function advanceFrame(now, raw) {
     diag.dropped += localRuntime.advance(
       state,
       raw,
-      input(),
+      input,
       mode === 'ai' ? field('difficulty').value : null,
       () => {
         if (labTicks > 0) labTicks--;
@@ -978,23 +1036,10 @@ function drawFrame() {
 /** @param {number} rafFps @param {number} fps @param {number} ms */
 function measureFrame(rafFps, fps, ms) {
   Object.assign(diag, { rafFps, fps, ms });
-  if (settings.adaptive && mode !== 'menu' && modal.hidden) {
-    if (diag.fps < 48) {
-      slowWindows++;
-      fastWindows = 0;
-    } else if (diag.fps >= 57) {
-      fastWindows++;
-      slowWindows = 0;
-    }
-    if (slowWindows >= 2) {
-      renderer.adaptiveScale = Math.max(0.5, (renderer.adaptiveScale || 1) * 0.86);
-      slowWindows = 0;
-    }
-    if (fastWindows >= 5) {
-      renderer.adaptiveScale = Math.min(1, (renderer.adaptiveScale || 1) * 1.08);
-      fastWindows = 0;
-    }
-  } else if (!settings.adaptive) renderer.adaptiveScale = 1;
+  renderer.adaptiveScale =
+    !settings.adaptive || mode === 'menu'
+      ? resolutionPolicy.reset()
+      : resolutionPolicy.sample(fps, modal.hidden && document.visibilityState === 'visible');
   updateDiagnostics();
 }
 const frameLoop = createFrameLoop({
@@ -1027,8 +1072,14 @@ function startLab() {
   }
   $('labReset').onclick = () => {
     state = createGame({ ...localOptions(), practice: true });
+    keys.clear();
+    labPulse = '';
+    labTicks = 0;
+    localRuntime.reset();
+    hudScreen.reset(state, local);
     renderer.resetEvents(state);
     audioCues.reset(state);
+    canvas.focus({ preventScroll: true });
   };
   hudScreen.updateLab();
 }
@@ -1079,15 +1130,31 @@ async function launchSolo(kind, index) {
 
 /** @param {string} tab */
 function navigate(tab) {
+  if (menu.dataset.menuScreen !== tab) {
+    const scroll = menu.querySelector('.menu-inner');
+    if (scroll instanceof HTMLElement) scroll.scrollTop = 0;
+  }
+  menu.dataset.menuScreen = tab;
   if (mode === 'menu') {
-    renderer.preview = tab === 'home' ? { angle: 0, zoom: 4.7, hero: true } : null;
+    renderer.preview =
+      tab === 'home'
+        ? { angle: 0.48, zoom: 16.8, hero: true, court: true }
+        : tab === 'play'
+          ? { angle: 0.32, zoom: 18.5, court: true }
+          : null;
   }
   document.querySelectorAll('[data-screen]').forEach((el) => {
     if (el instanceof HTMLElement) el.hidden = el.dataset.screen !== tab;
   });
+  if (tab === 'play') homeScreen?.updateCourt(field('map').value);
   $('nav')
     .querySelectorAll('button')
-    .forEach((b) => b.classList.toggle('active', b.dataset.nav === tab));
+    .forEach((b) => {
+      const active = b.dataset.nav === tab;
+      b.classList.toggle('active', active);
+      if (active) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
   if (tab === 'story') {
     navigate('home');
     soloScreen.showStory();
@@ -1114,6 +1181,7 @@ function navigate(tab) {
   }
 }
 function updateHome() {
+  homeScreen?.updateProfile(identity.profile);
   if (!$('homeRank')) return;
   $('homeRank').textContent = identity.profile ? identity.profile.division : 'UNRANKED';
   $('homePoints').textContent = identity.profile
@@ -1144,8 +1212,7 @@ function fallbackRenderer(reason) {
   canvas.replaceWith(replacement);
   canvas = replacement;
   renderer.useSoftware(canvas);
-  renderer.quality = settings.quality;
-  renderer.adaptiveScale = 0.75;
+  applyResolution();
   diag.errors.push(reason);
   diag.renderer = 'Canvas 2D fallback';
   bindCanvas();
@@ -1173,6 +1240,7 @@ function report() {
     dpr: devicePixelRatio,
     scale: renderer.adaptiveScale || 1,
     quality: settings.quality,
+    resolutionPolicy: settings.adaptive ? 'automatic' : 'fixed',
     ping,
     physicsHz: TICK_HZ,
     protocol: location.protocol,
@@ -1182,6 +1250,7 @@ function report() {
   };
 }
 function updateDiagnostics() {
+  settingsScreen.updateResolutionStatus();
   let d = $('diagnosticHud');
   if (!d) return;
   d.hidden = !settings.diagnostics;
