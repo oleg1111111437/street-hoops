@@ -1263,3 +1263,31 @@ body.char-studio #menu {
 #introSkip[hidden] {
   display: none;
 }
+
+/* Street Hoops home: a compact, action-first sports broadcast layout. */
+#menu.overlay {
+  background: linear-gradient(90deg, #090d16fa 0%, #090d16ed 32%, #090d1670 59%, #090d1615 100%);
+}
+.home-screen .home-kicker { color: #ffb34e; font-size: 13px; letter-spacing: 0.27em; }
+.home-screen h1 { font-size: clamp(52px, 6.5vw, 100px); font-weight: 1000; line-height: .87; }
+.home-screen h1 em { color: #ffb34e; }
+.home-screen .lead { font-size: 16px; }
+.home-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.home-modes button { min-height: 84px; border-radius: 12px; align-items: flex-end; padding: 16px; }
+.home-modes button:hover { transform: translateY(-2px); }
+.home-modes button > div { font-size: 17px; }
+.home-modes button small { font-size: 12px; line-height: 1.25; opacity: .9; }
+.home-modes #homeOnline { grid-column: 1/-1; min-height: 93px; background: linear-gradient(105deg, #ffae42, #ffe2a1); color: #1b1411; }
+.home-modes #homeOnline > div { font-size: 27px; }
+.home-modes #homeCareer { grid-column: 1/-1; color: #f2f4ff; background: linear-gradient(110deg, #403057, #202b42); border-color: #bfb0ec66; }
+.home-screen .home-stat { border-radius: 12px; border-color: #8899b333; background: #101725d4; }
+.story-dialogue { display: grid; gap: 10px; margin: 14px 0; }
+.story-dialogue p { margin: 0; padding: 13px 15px; border-radius: 8px; background: #273545; font-size: 15px; line-height: 1.5; }
+.story-dialogue p + p { background: #392d36; }
+.story-stakes { font-size: 16px; font-weight: 800; color: #ffcb82; margin: 18px 0; }
+#shotUI.dunk-ready .meter-label { color: #ffb34e; }
+#shotUI.dunk-ready .meter { outline: 2px solid #ffb34e; outline-offset: 3px; }
+@media (max-width: 700px) {
+  .home-screen h1 { font-size: clamp(48px, 10vw, 68px); }
+  .home-modes button { min-height: 76px; padding: 12px; }
+}

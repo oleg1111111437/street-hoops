@@ -114,6 +114,16 @@ test('close finishing action scores without teleporting the ball into the hoop',
   advance(s, 60);
   assert.equal(s.score[0], 2);
 });
+test('a rushed close finish becomes a layup instead of a below-rim dunk', () => {
+  const state = createGame({ practice: true, seed: 1 });
+  state.players[0].z = -4.85;
+  advance(state, 20, { ...B(), shoot: true });
+  assert.equal(state.players[0].gatherDunk, true);
+  step(state);
+  assert.equal(state.feedback?.shot, 'layup');
+  assert.equal(state.score[0], 0);
+  assert.equal(state.ball.owner, -1);
+});
 test('rim contact uses local contact normal instead of snapping the ball above the rim', () => {
   let s = createGame({ practice: true });
   Object.assign(s.ball, {

@@ -12,7 +12,7 @@ export function createSoloScreen(ctx) {
     let g = ctx.account.progress;
     ctx.showModal(
       'story',
-      `<div class="eyebrow">STORY / ROAD TO LEGEND</div><h2>YOUR STORY.</h2><p>${g.cleared.length}/${CHAPTERS.length} chapters completed · ${ctx.account.ovr} OVR</p><div class="career-grid two">${CHAPTERS.map((c, i) => `<article class="career-feature"><div class="career-overline">CHAPTER 0${i + 1} · ${c.teamSize}V${c.teamSize}</div><h3>${c.name}</h3><p>${esc(c.coach)} · ${esc(c.rival)}</p><button class="${g.chapter === i ? 'primary' : 'mode'}" data-chapter="${i}" ${i > g.chapter ? 'disabled' : ''}>${i > g.chapter ? 'LOCKED' : g.cleared.includes(i) ? 'REPLAY' : 'CONTINUE'}</button></article>`).join('')}</div>`,
+      `<div class="eyebrow">STORY / ROAD TO LEGEND</div><h2>YOUR STORY.</h2><p>${g.cleared.length}/${CHAPTERS.length} chapters completed · ${ctx.account.ovr} OVR</p><div class="career-grid two">${CHAPTERS.map((c, i) => `<article class="career-feature"><div class="career-overline">CHAPTER 0${i + 1} · ${c.teamSize}V${c.teamSize}</div><h3>${c.name}</h3><p>${esc(c.stakes)}</p><small>${esc(c.rival)} · ${esc(ctx.THEMES[courtThemeId(c.map)].name)}</small><button class="${g.chapter === i ? 'primary' : 'mode'}" data-chapter="${i}" ${i > g.chapter ? 'disabled' : ''}>${i > g.chapter ? 'LOCKED' : g.cleared.includes(i) ? 'REPLAY' : 'CONTINUE'}</button></article>`).join('')}</div>`,
     );
     /** @type {NodeListOf<HTMLButtonElement>} */ (
       ctx.content.querySelectorAll('button[data-chapter]')
@@ -21,12 +21,15 @@ export function createSoloScreen(ctx) {
 
   /** @param {number} index */
   function storyChapter(index) {
-    if (!ctx.account) return;
+    if (!ctx.account || !CHAPTERS[index] || index > ctx.account.progress.chapter) {
+      showStory();
+      return;
+    }
     let c = CHAPTERS[index],
       g = ctx.account.progress;
     const active = ctx.showModal(
       'story',
-      `<div class="eyebrow">CHAPTER 0${index + 1} / ${c.name.toUpperCase()}</div><h2>${esc(c.name)}</h2><div class="story-scene"><span>COURT: ${ctx.THEMES[courtThemeId(c.map)].name.toUpperCase()}</span><p>${esc(c.intro)}</p></div><p><strong>${esc(c.coach)}:</strong> “Make every possession count.”</p><p>First to ${DEFAULT_TARGET} · ${c.teamSize === 2 ? 'You and AI teammate Sol versus two AI rivals' : 'You versus ' + esc(c.rival)}. Your approach changes possession rules: patient play alternates after baskets; challenge play rewards the scoring team with the ball.</p>${g.cleared.includes(index) ? '<button id="replayStory" class="primary">REPLAY MATCH</button>' : c.choices.map(([id, text]) => `<button class="mode" data-choice="${id}">${esc(text)}</button>`).join('')}<button id="storyBack" class="ghost">← CHAPTERS</button>`,
+      `<div class="eyebrow">CHAPTER 0${index + 1} / ${c.name.toUpperCase()}</div><h2>${esc(c.name)}</h2><div class="story-scene"><span>COURT: ${ctx.THEMES[courtThemeId(c.map)].name.toUpperCase()}</span><p>${esc(c.intro)}</p></div><div class="story-dialogue">${c.dialogue.map((line) => `<p>${esc(line)}</p>`).join('')}</div><div class="story-stakes">${esc(c.stakes)}</div><p>First to ${DEFAULT_TARGET} · ${c.teamSize === 2 ? 'You and AI teammate Sol versus two AI rivals' : 'You versus ' + esc(c.rival)}. Your approach changes possession rules: patient play alternates after baskets; challenge play rewards the scoring team with the ball.</p>${g.cleared.includes(index) ? '<button id="replayStory" class="primary">REPLAY MATCH</button>' : c.choices.map(([id, text]) => `<button class="mode" data-choice="${id}">${esc(text)}</button>`).join('')}<button id="storyBack" class="ghost">← CHAPTERS</button>`,
     );
     ctx.$('storyBack').onclick = showStory;
     const replay = document.getElementById('replayStory');
@@ -113,11 +116,13 @@ export function createSoloScreen(ctx) {
       ch = r.kind === 'story' ? CHAPTERS[r.index] : null;
     ctx.showModal(
       'solo-result',
-      `<div class="eyebrow">${r.kind.toUpperCase()} / SESSION COMPLETE</div><h2>${r.passed ? 'MISSION COMPLETE' : 'TRY AGAIN'}</h2><div class="result">${esc(r.summary)} · ${r.grade}</div><p>${ch ? (r.passed ? ch.after : 'Your rival takes the court today. Train and return.') : r.passed ? 'Your training paid off.' : 'Focus on technique and try again.'}</p><div class="career-metrics"><div><span>XP</span><strong>+${r.xp}</strong></div><div><span>HC</span><strong>+${r.coins}</strong></div><div><span>OVR</span><strong>${ctx.account?.ovr ?? '—'}</strong></div></div><button id="soloNext" class="primary">${ch ? 'CHAPTERS' : 'TRAINING CENTER'}</button><button id="soloPlayer" class="mode">UPGRADE MY PLAYER</button>`,
+      `<div class="eyebrow">${r.kind.toUpperCase()} / SESSION COMPLETE</div><h2>${r.passed ? 'MISSION COMPLETE' : 'TRY AGAIN'}</h2><div class="result">${esc(r.summary)} · ${r.grade}</div><p>${ch ? (r.passed ? ch.after : 'Your rival takes the court today. Train and return.') : r.passed ? 'Your training paid off.' : 'Focus on technique and try again.'}</p><div class="career-metrics"><div><span>XP</span><strong>+${r.xp}</strong></div><div><span>HC</span><strong>+${r.coins}</strong></div><div><span>OVR</span><strong>${ctx.account?.ovr ?? '—'}</strong></div></div><button id="soloNext" class="primary">${ch ? (r.passed ? (r.index === CHAPTERS.length - 1 ? 'CHAPTERS' : 'NEXT CHAPTER') : 'RETRY CHAPTER') : 'TRAINING CENTER'}</button><button id="soloPlayer" class="mode">UPGRADE MY PLAYER</button>`,
     );
     ctx.$('soloNext').onclick = () => {
       ctx.goMenu();
-      ch ? showStory() : openTraining();
+      if (!ch) openTraining();
+      else if (r.passed && r.index >= CHAPTERS.length - 1) showStory();
+      else storyChapter(r.passed ? r.index + 1 : r.index);
     };
     ctx.$('soloPlayer').onclick = () => {
       ctx.goMenu();
