@@ -1,5 +1,6 @@
 import { TEAM_GAME_PLAYERS, teamOf } from '../shared/game/roster.js';
-import { poseFor } from '../motion.js';
+import { airborneFootPitch, poseFor, worldToLocal } from '../motion.js';
+import { COURT, clamp } from '../shared/game/config.js';
 import { buildCourt, buildNeighborhood } from './court.js';
 import { DEFAULT_THEME, courtThemeId } from './court-themes.js';
 import { PALETTES } from './characters.js';
@@ -23,8 +24,28 @@ import { addPlayer } from './player-model.js';
 /** @typedef {{x: number, z: number, active: boolean, done: boolean}} SceneMarker */
 /** @typedef {{ball?: string, seam?: string}} BallStyle */
 /** @typedef {ReturnType<typeof characterPalette>} CharacterPalette */
-/** @typedef {{id: number, x: number, z: number, dir: number, motion: import('../motion.js').MotionPlayer, hasBall: boolean, releaseCharge?: number, footYaw: number[], pose: ReturnType<typeof poseFor>, palette: CharacterPalette, indicator: {thickness: number, color: string}|null}} ScenePlayer */
+/** @typedef {{id: number, x: number, z: number, dir: number, motion: import('../motion.js').MotionPlayer, hasBall: boolean, releaseCharge?: number, footYaw: number[], footPitch: number[], headAim: number[], pose: ReturnType<typeof poseFor>, palette: CharacterPalette, indicator: {thickness: number, color: string}|null}} ScenePlayer */
 /** @typedef {ReturnType<SceneBuilder['build']>} SceneFrame */
+
+/**
+ * A bounded visual gaze, never a player-facing or aim command. Look towards
+ * the basket while handling and towards the ball while defending/off-ball.
+ * @param {import('../motion.js').MotionPlayer} player @param {RenderBall} ball @param {number} headHeight
+ */
+function headAim(player, ball, headHeight) {
+  const target =
+    ball.owner === player.id ? [COURT.hoopX, COURT.rimY, COURT.hoopZ] : [ball.x, ball.y, ball.z];
+  const [x, z] = worldToLocal(player, target[0], target[2]);
+  // Project rear targets to the side: crossing behind the athlete does not
+  // make the head teleport from one side to the other at +/- pi.
+  const yaw = clamp(Math.atan2(x, Math.max(0.45, z)), -0.62, 0.62);
+  const pitch = clamp(
+    -Math.atan2(target[1] - headHeight, Math.max(1.0, Math.hypot(x, z))),
+    -0.24,
+    0.24,
+  );
+  return [yaw, pitch];
+}
 
 // Legacy snapshots carry the score but no event stream.
 const scoreTotal = (/** @type {RenderState} */ state) => state.score[0] + state.score[1];
@@ -164,6 +185,10 @@ export class SceneBuilder {
         footYaw: [0, 1].map((index) =>
           pose.jump > 0.01 ? dir : (player.foot?.[index]?.yaw ?? dir),
         ),
+        footPitch: [0, 1].map((index) => (pose.jump > 0.01 ? 0 : airborneFootPitch(player, index))),
+        headAim: court.neighborhood
+          ? [0, 0]
+          : headAim(player, ball, pose.points.head[1] + pose.jump),
         palette: characterPalette(id, styles[id]),
         indicator,
       };

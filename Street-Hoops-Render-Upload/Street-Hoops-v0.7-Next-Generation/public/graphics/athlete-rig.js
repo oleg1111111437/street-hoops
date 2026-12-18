@@ -202,7 +202,8 @@ function handGesture(player, side) {
       weight: (start.weight + (1 - start.weight) * weight) * (1 - ease((progress - 0.72) / 0.28)),
     };
   }
-  if (player.hasBall && side === motion.hand) return dribble;
+  const grip = player.pose.grip[side === 1 ? 1 : 0];
+  if (player.hasBall && grip > 0) return { ...dribble, weight: grip };
   return null;
 }
 
@@ -298,6 +299,12 @@ export function athleteJointMatrices(player, time) {
       0.42,
     ),
   );
+  const [headYaw, headPitch] = player.headAim;
+  const gaze = quaternionMultiply(
+    [0, Math.sin(headYaw / 2), 0, Math.cos(headYaw / 2)],
+    [Math.sin(headPitch / 2), 0, 0, Math.cos(headPitch / 2)],
+  );
+  rotateBranch('Head', gaze);
   /** @param {string} name */
   const currentPoint = (name) => positionOf(world[id(name)]);
   /** @param {string} name @param {string} child @param {number[]} start @param {number[]} end */
@@ -323,7 +330,14 @@ export function athleteJointMatrices(player, time) {
     fit(prefix + 'UpLeg', prefix + 'Leg', hip, knee);
     fit(prefix + 'Leg', prefix + 'Foot', knee, ankle);
     const footYaw = player.footYaw[footIndex] - player.dir;
-    const footRotation = transform([0, 0, 0], [0, Math.sin(footYaw / 2), 0, Math.cos(footYaw / 2)]);
+    const pitch = player.footPitch[footIndex];
+    const footRotation = transform(
+      [0, 0, 0],
+      quaternionMultiply(
+        [0, Math.sin(footYaw / 2), 0, Math.cos(footYaw / 2)],
+        [Math.sin(pitch / 2), 0, 0, Math.cos(pitch / 2)],
+      ),
+    );
     const foot = multiply(footRotation, bind[id(prefix + 'Foot')]);
     foot.set(ankle, 12);
     world[id(prefix + 'Foot')] = foot;
@@ -332,7 +346,7 @@ export function athleteJointMatrices(player, time) {
 
     const motion = player.motion;
     const side = tag === 'R' ? 1 : -1;
-    const ballHand = motion.hand === side;
+    const ballHand = player.pose.grip[footIndex] > 0;
     const action = motion.action && motion.action !== 'idle';
     const controlled =
       action || motion.charging || (motion.slide || 0) > 0.2 || (player.hasBall && ballHand);

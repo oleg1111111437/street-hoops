@@ -1,4 +1,4 @@
-import { C, TAU, segMat } from './geometry.js';
+import { C, TAU, mat, segMat } from './geometry.js';
 import { faceResource, usesBuiltInAthlete } from './characters.js';
 
 /**
@@ -36,26 +36,34 @@ export function addPlayer(geometry, player, detail) {
     const face = faceResource(pal.face, pal.hairStyle);
     // One head surface avoids the dark overlap ring of a second "jaw ball".
     // Bespoke faces retain their individual jaw/width relationship and features.
-    E(j.head, [face.w * 0.8 + face.jaw * 0.2, face.h, 0.124], pal.skin);
-    for (const part of face.hair)
-      E(
-        off(j.head, part.offset[0], part.offset[1], part.offset[2]),
-        part.scale,
-        part.color ?? pal.hair,
+    const [headYaw, headPitch] = player.headAim;
+    /** @param {number[]} offset @param {number[]} scale @param {string} color */
+    const headPart = ([x, y, z], scale, color) => {
+      const py = Math.cos(headPitch) * y - Math.sin(headPitch) * z;
+      const pz = Math.sin(headPitch) * y + Math.cos(headPitch) * z;
+      const local = off(
+        j.head,
+        Math.cos(headYaw) * x + Math.sin(headYaw) * pz,
+        py,
+        -Math.sin(headYaw) * x + Math.cos(headYaw) * pz,
       );
-    if (pal.headband) E(off(j.head, 0, 0.071, 0), [0.142, 0.022, 0.132], pal.headband);
-    if (pal.beard) E(off(j.head, 0, -0.116, 0.065), [0.102, 0.045, 0.089], pal.hair);
-    E(off(j.head, 0, -0.064, 0.122), [0.035, 0.006, 0.007], '#60423b');
-    E(off(j.head, 0, 0.004, 0.124), [face.nose * 0.67, 0.037, 0.026], pal.skin);
+      draw('sphere', mat(P(local), scale, dir + headYaw, headPitch), C(color));
+    };
+    headPart([0, 0, 0], [face.w * 0.8 + face.jaw * 0.2, face.h, 0.124], pal.skin);
+    for (const part of face.hair) headPart(part.offset, part.scale, part.color ?? pal.hair);
+    if (pal.headband) headPart([0, 0.071, 0], [0.142, 0.022, 0.132], pal.headband);
+    if (pal.beard) headPart([0, -0.116, 0.065], [0.102, 0.045, 0.089], pal.hair);
+    headPart([0, -0.064, 0.122], [0.035, 0.006, 0.007], '#60423b');
+    headPart([0, 0.004, 0.124], [face.nose * 0.67, 0.037, 0.026], pal.skin);
     for (let side of [-1, 1]) {
-      E(off(j.head, side * face.eye, 0.037, 0.111), [0.017, 0.009, 0.01], '#dbd0c0');
-      E(off(j.head, side * face.eye, 0.037, 0.121), [0.008, 0.008, 0.004], '#30282b');
-      E(
-        off(j.head, side * (face.eye + 0.003), 0.063, 0.113),
+      headPart([side * face.eye, 0.037, 0.111], [0.017, 0.009, 0.01], '#dbd0c0');
+      headPart([side * face.eye, 0.037, 0.121], [0.008, 0.008, 0.004], '#30282b');
+      headPart(
+        [side * (face.eye + 0.003), 0.063, 0.113],
         [0.027, 0.005, 0.008],
         face.brow ?? pal.hair,
       );
-      E(off(j.head, side * 0.133, -0.012, 0), [0.019, 0.037, 0.025], pal.skin);
+      headPart([side * 0.133, -0.012, 0], [0.019, 0.037, 0.025], pal.skin);
     }
     if (detail.jerseyTrim) {
       for (let side of [-1, 1]) {
@@ -123,11 +131,20 @@ export function addPlayer(geometry, player, detail) {
         hand = j['hand' + tag];
       const footYaw = player.footYaw[tag === 'R' ? 1 : 0];
       const fd = footYaw - dir;
+      const pitch = player.footPitch[tag === 'R' ? 1 : 0];
       /** @param {number} x @param {number} y @param {number} z */
-      const shoePoint = (x, y, z) =>
-        off(f, Math.cos(fd) * x + Math.sin(fd) * z, y, -Math.sin(fd) * x + Math.cos(fd) * z);
+      const shoePoint = (x, y, z) => {
+        const py = Math.cos(pitch) * y - Math.sin(pitch) * z;
+        const pz = Math.sin(pitch) * y + Math.cos(pitch) * z;
+        return off(
+          f,
+          Math.cos(fd) * x + Math.sin(fd) * pz,
+          py,
+          -Math.sin(fd) * x + Math.cos(fd) * pz,
+        );
+      };
       /** @param {number[]} v @param {number[]} sc @param {string} c */
-      const shoe = (v, sc, c) => obj('sphere', P(v), sc, c, footYaw);
+      const shoe = (v, sc, c) => draw('sphere', mat(P(v), sc, footYaw, pitch), C(c));
       let cuff = center(h, k, 0.78);
       M('shorts', h, cuff, 0.116, pal.shorts, 0.11);
       // Narrow fabric binding follows the hem instead of a separate thick cuff.

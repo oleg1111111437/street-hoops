@@ -422,14 +422,27 @@ for (const { name, state, local } of actionSnapshots()) {
       }
       for (const [index, tag] of ['L', 'R'].entries()) {
         const supportHeight = player.pose.points['ankle' + tag][1] - 0.1;
-        assert.ok(
-          soleHeight[index] >= supportHeight - 0.0001,
-          `${level} sole must not penetrate support`,
-        );
-        assert.ok(
-          soleHeight[index] <= supportHeight + 0.008,
-          `${level} sole remains close to support`,
-        );
+        if (player.footPitch[index] === 0) {
+          assert.ok(
+            soleHeight[index] >= supportHeight - 0.0001,
+            `${level} sole must not penetrate support`,
+          );
+          assert.ok(
+            soleHeight[index] <= supportHeight + 0.008,
+            `${level} sole remains close to support`,
+          );
+        } else {
+          // A swinging shoe rotates about its ankle, so its lowest point no
+          // longer lies exactly on the fictional plane at the ankle height.
+          assert.ok(
+            soleHeight[index] + player.pose.jump >= -0.0001,
+            `${level} swing must clear the floor`,
+          );
+          assert.ok(
+            Math.abs(soleHeight[index] - supportHeight) < 0.1,
+            `${level} swing remains close to its support path`,
+          );
+        }
       }
     }
     assert.deepEqual(state, expected);
