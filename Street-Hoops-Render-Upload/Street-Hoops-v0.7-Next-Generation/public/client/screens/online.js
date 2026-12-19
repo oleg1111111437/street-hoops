@@ -60,12 +60,20 @@ export function createOnlineScreen(ctx) {
     ctx.$('queueProfile').onclick = () => {
       let el = ctx.$('queueProfileInfo');
       el.hidden = !el.hidden;
-      el.textContent = `${profile.name} · ${profile.ovr} OVR · ${profile.hc} HC · ${profile.progress.xp} XP · ${rank.wins} W / ${rank.losses} L`;
+      el.textContent = `${profile.displayName || profile.name} · ${profile.ovr} OVR · ${profile.hc} HC · ${profile.progress.xp} XP · ${rank.wins} W / ${rank.losses} L`;
     };
     updateQuickSearch();
   }
 
   function openOnline() {
+    if (ctx.offline && ctx.preview) {
+      ctx.showModal(
+        'online',
+        '<h2>RANKED ONLINE</h2><p>Ranked 1v1, Ranked 2v2 and private friend matches require the configured game server. This developer preview has local matches only.</p><button id="previewBack" class="primary">BACK TO MENU</button>',
+      );
+      ctx.$('previewBack').onclick = ctx.goMenu;
+      return;
+    }
     if (ctx.offline) {
       ctx.showModal(
         'online',
@@ -76,11 +84,18 @@ export function createOnlineScreen(ctx) {
     }
     ctx.showModal(
       'online',
-      `<div class="eyebrow">MULTIPLAYER / COMPETITIVE</div><h2>RANKED ARENA.</h2><p>${ctx.account ? esc(ctx.account.name) + ' · ' + ctx.account.ovr + ' OVR · ' + ctx.account.hc + ' HC' : 'Sign in once to compete and save your progress.'}</p><div class="career-grid two"><article class="career-feature"><span class="career-overline">SOLO DUEL</span><h3>RANKED 1V1</h3><p>${ctx.account ? esc(ctx.account.division) + ' · ' + ctx.account.rp + ' RP' : 'Placement matches'}</p><button class="primary" id="rankedQueue">PLAY 1V1</button></article><article class="career-feature"><span class="career-overline">TEAM BATTLE</span><h3>RANKED 2V2</h3><p>${ctx.account ? esc(ctx.account.team.division) + ' · ' + ctx.account.team.rp + ' RP' : 'Independent team rank'}</p><label>OPTIONAL TEAMMATE USERNAME<input id="teammateName" maxlength="24" placeholder="Leave empty for solo queue" value="${esc(ctx.preferredPartner)}"></label><button class="primary" id="rankedTeam">PLAY 2V2</button><button class="ghost" id="teamInvite">COPY TEAM INVITE LINK</button></article></div><p class="note">Only real players. Automatic teammate assignment in 2v2. B pass · N bounce pass · M lob · Y screen.</p><button class="ghost" id="onlineAccount">${ctx.account ? 'ACCOUNT' : 'SIGN IN / CREATE ACCOUNT'}</button><button class="ghost" id="leaderBtn">1V1 LEADERBOARD</button><button class="ghost" id="teamLeaderBtn">2V2 LEADERBOARD</button><button class="ghost" id="historyBtn">HISTORY</button>`,
+      `<div class="eyebrow">MULTIPLAYER / COMPETITIVE</div><h2>RANKED ARENA.</h2><p>${ctx.account ? esc(ctx.account.displayName || ctx.account.name) + ' · ' + ctx.account.ovr + ' OVR · ' + ctx.account.hc + ' HC' : 'Sign in once to compete and save your progress.'}</p><div class="career-grid two"><article class="career-feature"><span class="career-overline">SOLO DUEL</span><h3>RANKED 1V1</h3><p>${ctx.account ? esc(ctx.account.division) + ' · ' + ctx.account.rp + ' RP' : 'Placement matches'}</p><button class="primary" id="rankedQueue">PLAY 1V1</button></article><article class="career-feature"><span class="career-overline">TEAM BATTLE</span><h3>RANKED 2V2</h3><p>${ctx.account ? esc(ctx.account.team.division) + ' · ' + ctx.account.team.rp + ' RP' : 'Independent team rank'}</p><label>OPTIONAL TEAMMATE USERNAME<input id="teammateName" maxlength="24" placeholder="Leave empty for solo queue" value="${esc(ctx.preferredPartner)}"></label><button class="primary" id="rankedTeam">PLAY 2V2</button><button class="ghost" id="teamInvite">COPY TEAM INVITE LINK</button></article></div><p class="note">Only real players. Automatic teammate assignment in 2v2. B pass · N bounce pass · M lob · Y screen.</p>${ctx.platform ? `<div class="career-grid two"><button id="friendOne" class="ghost">FRIENDS 1V1</button><button id="friendTwo" class="ghost">FRIENDS 2V2</button></div><p class="note">Private friend matches do not award RP or coins.</p>` : ''}<button class="ghost" id="onlineAccount">${ctx.account ? 'ACCOUNT' : 'SIGN IN / CREATE ACCOUNT'}</button><button class="ghost" id="leaderBtn">1V1 LEADERBOARD</button><button class="ghost" id="teamLeaderBtn">2V2 LEADERBOARD</button><button class="ghost" id="historyBtn">HISTORY</button>`,
     );
+    if (ctx.platform) {
+      ctx.$('teammateName').closest('label')?.setAttribute('hidden', '');
+      ctx.$('teamInvite').hidden = true;
+      ctx.preferredPartner = '';
+      ctx.$('friendOne').onclick = () => ctx.startFriend?.({ type: 'friend-create', teamSize: 1 });
+      ctx.$('friendTwo').onclick = () => ctx.startFriend?.({ type: 'friend-create', teamSize: 2 });
+    }
     ctx.$('rankedQueue').onclick = () => ctx.startQuickplay(1);
     ctx.$('rankedTeam').onclick = () => {
-      ctx.preferredPartner = field('teammateName').value.trim().toLowerCase();
+      ctx.preferredPartner = ctx.platform ? '' : field('teammateName').value.trim().toLowerCase();
       ctx.startQuickplay(2);
     };
     ctx.$('teamInvite').onclick = async () => {
@@ -106,6 +121,31 @@ export function createOnlineScreen(ctx) {
     ctx.$('historyBtn').onclick = openHistory;
   }
 
+  /** @param {Record<string, any>} lobby */
+  function showFriendLobby(lobby) {
+    ctx.showModal(
+      'friend-lobby',
+      `<div class="eyebrow">PRIVATE / FRIENDLY ${lobby.teamSize}V${lobby.teamSize}</div><h2>PLAY WITH FRIENDS</h2><p>${lobby.members.length}/${lobby.teamSize * 2} players. No Ranked rewards.</p><ul>${lobby.members.map((/** @type {{name:string,ready:boolean}} */ member) => `<li>${esc(member.name)} · ${member.ready ? 'READY' : 'WAITING'}</li>`).join('')}</ul><button id="friendInvite" class="primary" ${lobby.joinable ? '' : 'disabled'}>COPY INVITE LINK</button><input id="friendLink" aria-label="Invite link" readonly hidden><button id="friendReady" class="ghost">READY / REMATCH</button><button id="friendLeave" class="mode">LEAVE ROOM</button>`,
+    );
+    ctx.$('friendInvite').onclick = async () => {
+      const link = ctx.inviteFriend?.(lobby.lobby);
+      if (!link) {
+        ctx.showToast('Invite link is unavailable in this environment.');
+        return;
+      }
+      const input = field('friendLink');
+      input.hidden = false;
+      input.value = link;
+      try {
+        await navigator.clipboard.writeText(link);
+        ctx.showToast('Invite copied.');
+      } catch {
+        input.focus();
+      }
+    };
+    ctx.$('friendReady').onclick = () => ctx.readyFriend?.();
+    ctx.$('friendLeave').onclick = ctx.goMenu;
+  }
   async function openLeaderboard(size = 1) {
     try {
       const revision = ctx.viewRevision();
@@ -115,7 +155,7 @@ export function createOnlineScreen(ctx) {
       if (revision !== ctx.viewRevision()) return;
       ctx.showModal(
         'leaderboard',
-        `<div class="career-overline">OPEN LADDER / RANKED ${size}V${size}</div><h2>LEADERBOARD.</h2><table><thead><tr><th>PLAYER</th><th>DIVISION</th><th>RP</th><th>W–L</th></tr></thead><tbody>${leaders.map((p, i) => `<tr><td>${i + 1}. ${esc(p.name)}</td><td>${esc(p.division)}</td><td>${p.rp}</td><td>${p.wins}–${p.losses}</td></tr>`).join('')}</tbody></table><button id="backOnline" class="mode">BACK TO ONLINE</button>`,
+        `<div class="career-overline">OPEN LADDER / RANKED ${size}V${size}</div><h2>LEADERBOARD.</h2><table><thead><tr><th>PLAYER</th><th>DIVISION</th><th>RP</th><th>W–L</th></tr></thead><tbody>${leaders.map((p, i) => `<tr><td>${i + 1}. ${esc(p.displayName || p.name)}</td><td>${esc(p.division)}</td><td>${p.rp}</td><td>${p.wins}–${p.losses}</td></tr>`).join('')}</tbody></table><button id="backOnline" class="mode">BACK TO ONLINE</button>`,
       );
       ctx.$('backOnline').onclick = openOnline;
     } catch (e) {
@@ -141,6 +181,7 @@ export function createOnlineScreen(ctx) {
   }
   return {
     showQuickEnd,
+    showFriendLobby,
     updateQuickSearch,
     revealQueue,
     minimizeSearch,

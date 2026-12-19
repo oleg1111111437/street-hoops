@@ -32,6 +32,7 @@ export class Accounts {
     this.logout = auth.logout.bind(auth);
     this.registerAccount = auth.registerAccount.bind(auth);
     this.signIn = auth.signIn.bind(auth);
+    this.signInCrazyGames = auth.signInCrazyGames.bind(auth);
     this.accountSession = auth.accountSession.bind(auth);
     this.withSession = auth.withSession.bind(auth);
     this.migrateSession = auth.migrateSession.bind(auth);

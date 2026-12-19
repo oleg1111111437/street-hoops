@@ -11,7 +11,7 @@ import {
  * @param {{
  *   authenticate: Handler<Peer>, ping: Handler<Peer>, leave: Handler<Peer>,
  *   resume: Handler<Peer>, ranked: Handler<Peer>, solo: Handler<Peer>,
- *   removed: Handler<Peer>, inRoom: Handler<Peer>
+ *   friend?: Handler<Peer>, removed: Handler<Peer>, inRoom: Handler<Peer>
  * }} handlers
  */
 export function createCommandRouter(handlers) {
@@ -22,6 +22,9 @@ export function createCommandRouter(handlers) {
     ['resume', handlers.resume],
     ['ranked', handlers.ranked],
     ['solo', handlers.solo],
+    ['friend-create', handlers.friend ?? handlers.removed],
+    ['friend-join', handlers.friend ?? handlers.removed],
+    ['friend-ready', handlers.friend ?? handlers.removed],
     ['create', handlers.removed],
     ['matchmake', handlers.removed],
     ['quickplay', handlers.removed],

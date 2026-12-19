@@ -50,7 +50,7 @@ export function watchResetLinks({ events, readUrl, replaceUrl, onReset }) {
  * @param {{offline: boolean, storage: import('./storage.js').ClientStorage,
  *   onChange: () => void, onSettings?: (settings: Settings) => void,
  *   onSettingsError?: (error: unknown) => void, onAccountChanged?: () => void,
- *   onRestoreError?: (error: unknown) => void, settingsDelayMs?: number}} config
+ *   onRestoreError?: (error: unknown) => void, settingsDelayMs?: number, platform?: ReturnType<typeof import('./crazygames-session.js').createCrazyGamesSession>|null}} config
  */
 export function createAccount({
   offline,
@@ -61,8 +61,10 @@ export function createAccount({
   onAccountChanged = () => {},
   onRestoreError = () => {},
   settingsDelayMs = 400,
+  platform = null,
 }) {
   let legacyToken = '';
+  let platformPrompting = false;
   /** @type {Record<string, any>|null} */
   let profile = null;
   /** @type {AccountDetails|null} */
@@ -88,11 +90,13 @@ export function createAccount({
   try {
     legacyToken = storage.getItem(legacyStorageKey) || '';
   } catch {}
-  const api = createApi({
-    offline,
-    accountName: () => profile?.name || '',
-    onAccountChanged: accountChanged,
-  });
+  const api =
+    platform?.api ??
+    createApi({
+      offline,
+      accountName: () => profile?.name || '',
+      onAccountChanged: accountChanged,
+    });
 
   // Cookie-changing requests share one queue: ignoring a late JS result does not undo Set-Cookie.
   /** @template T @param {() => Promise<T>} operation @returns {Promise<T>} */
@@ -130,6 +134,7 @@ export function createAccount({
   }
 
   function expire() {
+    platform?.clear();
     commit({ profile: null, account: null, expires: null, capabilities });
     forgetLegacyToken();
   }
@@ -161,6 +166,11 @@ export function createAccount({
     restoring = serialize(async () => {
       try {
         if (ready) return;
+        if (platform) {
+          const session = await platform.restore();
+          if (intent === authIntent) commit(session);
+          return;
+        }
         let session = await api('account/session');
         if (intent !== authIntent) return;
         if (!session.profile && legacyToken) {
@@ -181,8 +191,44 @@ export function createAccount({
     return restoring;
   }
 
+  async function platformLogin() {
+    if (!platform) return false;
+    const intent = ++authIntent;
+    return serialize(async () => {
+      platformPrompting = true;
+      try {
+        const session = await platform.prompt();
+        if (intent !== authIntent) return false;
+        commit(session);
+        return Boolean(session.profile);
+      } finally {
+        platformPrompting = false;
+      }
+    });
+  }
+
+  function refreshPlatform() {
+    if (!platform) return Promise.resolve();
+    authIntent++;
+    accountEpoch++;
+    cancelSettings();
+    profile = null;
+    details = null;
+    expires = null;
+    ready = false;
+    revision++;
+    onChange();
+    onAccountChanged();
+    return serialize(async () => {
+      const intent = authIntent;
+      const session = await platform.restore();
+      if (intent === authIntent) commit(session);
+    });
+  }
+
   /** @param {string} route @param {SignInInput} credentials */
   function signIn(route, credentials) {
+    if (platform) return Promise.reject(Error('Use CrazyGames sign-in.'));
     if (route !== 'login' && route !== 'register')
       return Promise.reject(Error('Invalid account action.'));
     const intent = ++authIntent;
@@ -364,6 +410,14 @@ export function createAccount({
     },
     api,
     restore,
+    platformLogin,
+    refreshPlatform,
+    get platform() {
+      return Boolean(platform);
+    },
+    get platformPrompting() {
+      return platformPrompting;
+    },
     expire,
     signIn,
     signOut,

@@ -80,7 +80,8 @@ for (const [file, edges] of graph) {
         !(owner === 'server' && isBuiltin(specifier)) &&
         !(file === 'server/accounts/passwords.mjs' && specifier === '@node-rs/argon2') &&
         !(file === 'server/accounts/turso-repository.mjs' && specifier === '@libsql/client/http') &&
-        !(file === 'server/websocket.mjs' && specifier === 'ws')
+        !(file === 'server/websocket.mjs' && specifier === 'ws') &&
+        !(file === 'server/crazygames-auth.mjs' && specifier === 'jose')
       ) {
         errors.push(`${file}: ${owner} cannot import ${specifier}`);
       }

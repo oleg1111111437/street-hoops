@@ -106,6 +106,8 @@ export class PlayerProfiles {
     const season = seasonFor();
     const { profile, version } = await this.store.profileRecord(name);
     const p = normalizedProfile(profile, season.id);
+    // The full identity collision guard is internal; do not send it to clients.
+    delete p.crazyGamesKey;
     return {
       ...p,
       profileVersion: version,

@@ -9,28 +9,40 @@ const sessionActions = new Set([
   'account/password/reset',
 ]);
 
-/** @param {{offline: boolean, accountName?: () => string, onAccountChanged?: (expected: string) => void}} config */
-export function createApi({ offline, accountName = () => '', onAccountChanged = () => {} }) {
+/** @param {{offline: boolean, accountName?: () => string, onAccountChanged?: (expected: string) => void, platformOrigin?: string, platformToken?: () => string}} config */
+export function createApi({
+  offline,
+  accountName = () => '',
+  onAccountChanged = () => {},
+  platformOrigin = '',
+  platformToken = () => '',
+}) {
   /** @param {string} route @param {unknown} [body] @param {{legacyToken?: string, accountName?: string}} [options] */
   return async function api(route, body, options = {}) {
     if (offline)
       throw new ConnectionError('OFFLINE', 'Open the hosted game website to use online accounts.');
-    const credential = options.legacyToken;
-    const expectedAccount = sessionActions.has(route) ? '' : (options.accountName ?? accountName());
+    const credential = platformOrigin ? platformToken() : options.legacyToken;
+    const expectedAccount =
+      platformOrigin || sessionActions.has(route) ? '' : (options.accountName ?? accountName());
     let res;
     try {
-      res = await fetch('/api/' + route, {
-        method: body === undefined ? 'GET' : 'POST',
-        credentials: 'same-origin',
-        ...(route === 'account/settings' ? { keepalive: true } : {}),
-        headers: {
-          'Content-Type': 'application/json',
-          ...(credential ? { Authorization: 'Bearer ' + credential } : {}),
-          ...(expectedAccount ? { 'X-Account-Name': expectedAccount } : {}),
+      res = await fetch(
+        platformOrigin
+          ? platformOrigin + '/api/crazygames/' + route.replace(/^account\//, '')
+          : '/api/' + route,
+        {
+          method: body === undefined ? 'GET' : 'POST',
+          credentials: platformOrigin ? 'omit' : 'same-origin',
+          ...(route === 'account/settings' ? { keepalive: true } : {}),
+          headers: {
+            'Content-Type': 'application/json',
+            ...(credential ? { Authorization: 'Bearer ' + credential } : {}),
+            ...(expectedAccount ? { 'X-Account-Name': expectedAccount } : {}),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          signal: AbortSignal.timeout(20000),
         },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(20000),
-      });
+      );
     } catch (error) {
       if (error instanceof DOMException && error.name === 'TimeoutError')
         throw new ConnectionError('TIMEOUT', 'The game server did not respond. Please try again.');

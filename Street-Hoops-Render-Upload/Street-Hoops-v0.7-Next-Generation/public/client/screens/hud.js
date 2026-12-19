@@ -106,10 +106,14 @@ export function createHudScreen(ctx) {
         .map(([k, v]) => `<div><span>${k}</span><strong>${v}</strong></div>`)
         .join(
           '',
-        )}</div>${ctx.mode === 'online' && ctx.rankedMatch ? `<div class="career-metrics"><div><span>RANK POINTS</span><strong>${ctx.rankedReward ? (ctx.rankedReward.delta >= 0 ? '+' : '') + ctx.rankedReward.delta : '—'}</strong></div><div><span>HOOPS COINS</span><strong>${ctx.rankedReward ? '+' + ctx.rankedReward.coins : '—'}</strong></div></div><p>${ctx.rankedReward ? esc(ctx.rankedReward.division) + ' · ' + (rank?.rp || 0) + ' RP · ' + esc(ctx.rankedReward.bonuses.join(', ')) + (ctx.rankedReward.eligible ? '' : ' · Result not reward eligible') : 'Awaiting server result'}</p>` : ''}<button id="rematch" class="primary">${ctx.mode === 'online' ? 'FIND NEXT RANKED MATCH' : 'REMATCH'}</button><button id="backMenu" class="mode">MAIN MENU</button>`,
+        )}</div>${ctx.mode === 'online' && ctx.rankedMatch ? `<div class="career-metrics"><div><span>RANK POINTS</span><strong>${ctx.rankedReward ? (ctx.rankedReward.delta >= 0 ? '+' : '') + ctx.rankedReward.delta : '—'}</strong></div><div><span>HOOPS COINS</span><strong>${ctx.rankedReward ? '+' + ctx.rankedReward.coins : '—'}</strong></div></div><p>${ctx.rankedReward ? esc(ctx.rankedReward.division) + ' · ' + (rank?.rp || 0) + ' RP · ' + esc(ctx.rankedReward.bonuses.join(', ')) + (ctx.rankedReward.eligible ? '' : ' · Result not reward eligible') : 'Awaiting server result'}</p>` : ''}<button id="rematch" class="primary">${ctx.friendlyMatch ? 'REMATCH WITH FRIENDS' : ctx.mode === 'online' ? 'FIND NEXT RANKED MATCH' : 'REMATCH'}</button><button id="backMenu" class="mode">MAIN MENU</button>`,
     );
     ctx.$('rematch').onclick = () =>
-      ctx.mode === 'online' ? ctx.startQuickplay(ctx.rankedSize) : ctx.startLocal(false);
+      ctx.friendlyMatch
+        ? ctx.rematchFriend?.()
+        : ctx.mode === 'online'
+          ? ctx.startQuickplay(ctx.rankedSize)
+          : ctx.startLocal(false);
     ctx.$('backMenu').onclick = ctx.goMenu;
   }
 
