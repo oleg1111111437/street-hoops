@@ -189,3 +189,26 @@ test(
     }
   },
 );
+
+test('development server serves the browser modules required by the game entry', async (t) => {
+  const server = createServer({
+    config: { ...readServerConfig({}), host: '127.0.0.1', port: 0, dbFile: ':memory:' },
+    report: () => {},
+  });
+  t.after(() => server.stop());
+  const address = await server.start();
+  assert.ok(address && typeof address !== 'string');
+  const url = `http://127.0.0.1:${address.port}`;
+  for (const module of [
+    'app',
+    'crazygames-lifecycle',
+    'crazygames-user',
+    'touch-input',
+    'instant-replay',
+  ]) {
+    const response = await fetch(url + '/client/' + module + '.js');
+    assert.equal(response.status, 200, module);
+    assert.match(response.headers.get('content-type') ?? '', /javascript/);
+  }
+  assert.equal((await fetch(url + '/server/accounts/auth.mjs')).status, 404);
+});

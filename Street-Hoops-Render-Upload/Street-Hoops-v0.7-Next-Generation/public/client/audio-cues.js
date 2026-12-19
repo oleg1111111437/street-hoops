@@ -14,6 +14,7 @@ export function createAudioCues(play) {
   let stops = 0;
   let eventSeq = 0;
   let bouncing = false;
+  let lastBounce = -Infinity;
   /** @param {AudioState} state */
   function observeLegacy(state) {
     const nextScore = state.score[0] + state.score[1];
@@ -40,13 +41,15 @@ export function createAudioCues(play) {
       score = state.score[0] + state.score[1];
       passes = state.players.reduce((count, p) => count + p.stats.passes, 0);
       stops = state.players.reduce((count, p) => count + p.stats.steals + p.stats.blocks, 0);
-      bouncing = false;
+      bouncing = state.ball.owner >= 0 && state.ball.y < 0.21;
+      lastBounce = -Infinity;
     },
     /** @param {AudioState} state */
     observe(state) {
       if (state.events) {
         for (const event of state.events) {
           if (event.seq <= eventSeq) continue;
+          eventSeq = event.seq;
           if (event.type === 'ShotScored') play('score');
           if (event.type === 'ShotReleased' && event.perfect) play('green');
           if (event.type === 'PassReleased') play('bounce');
@@ -58,8 +61,13 @@ export function createAudioCues(play) {
       }
       const owner = state.players[state.ball.owner];
       const bounced = !!owner && state.ball.y < 0.21 && owner.action !== 'fake';
-      if (bounced && !bouncing) play('bounce');
-      bouncing = bounced;
+      const now = performance.now();
+      if (bounced && !bouncing && now - lastBounce >= 170) {
+        play('bounce');
+        lastBounce = now;
+      }
+      if (bounced) bouncing = true;
+      else if (!owner || state.ball.y > 0.32) bouncing = false;
     },
   };
 }

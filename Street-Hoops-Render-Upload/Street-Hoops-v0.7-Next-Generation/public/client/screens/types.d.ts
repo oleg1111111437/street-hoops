@@ -17,6 +17,11 @@ type ProfileView = View & {
 };
 export type Settings = import('../settings.js').Settings;
 export type OnlineContext = View & {
+  platform?: boolean;
+  preview?: boolean;
+  startFriend?: (command: Record<string, any>) => Promise<void>;
+  inviteFriend?: (lobby: string) => string;
+  readyFriend?: () => void;
   rankedSize: number;
   startQuickplay: (size?: number) => Promise<void>;
   goMenu: () => void;
@@ -95,6 +100,8 @@ export type SettingsContext = View & {
   report: () => object;
 };
 export type HudContext = Omit<View, 'showToast'> & {
+  friendlyMatch?: boolean;
+  rematchFriend?: () => void;
   settings: Settings;
   state: State;
   local: number;

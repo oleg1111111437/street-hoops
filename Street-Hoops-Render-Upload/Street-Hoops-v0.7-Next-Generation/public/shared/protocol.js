@@ -113,6 +113,16 @@ export function decodeCommand(value, protocol = LEGACY_PROTOCOL) {
           (typeof value.partner === 'string' && value.partner.length <= 64))
         ? { command: { type, teamSize: value.teamSize ?? 1, partner: value.partner ?? '' } }
         : { error: wireErrors.invalid };
+    case 'friend-create':
+      return protocol === CURRENT_PROTOCOL && [1, 2].includes(value.teamSize)
+        ? { command: { type, teamSize: value.teamSize } }
+        : { error: wireErrors.invalid };
+    case 'friend-join':
+      return protocol === CURRENT_PROTOCOL && validMatchId(value.lobby)
+        ? { command: { type, lobby: value.lobby } }
+        : { error: wireErrors.invalid };
+    case 'friend-ready':
+      return protocol === CURRENT_PROTOCOL ? { command: { type } } : { error: wireErrors.invalid };
     case 'solo':
       return (value.kind === 'story' && Number.isSafeInteger(value.index) && value.index >= 0) ||
         (value.kind === 'training' && typeof value.index === 'string' && value.index.length <= 64)
@@ -160,6 +170,14 @@ export function isServerEvent(value) {
         Number.isInteger(value.id) &&
         (value.inputSeq === undefined ||
           (Number.isSafeInteger(value.inputSeq) && value.inputSeq >= 0))
+      );
+    case 'friend-lobby':
+      return (
+        validMatchId(value.lobby) &&
+        [1, 2].includes(value.teamSize) &&
+        Array.isArray(value.members) &&
+        typeof value.playing === 'boolean' &&
+        typeof value.joinable === 'boolean'
       );
     case 'room':
       return Array.isArray(value.slots) && typeof value.running === 'boolean';

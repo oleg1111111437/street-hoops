@@ -301,3 +301,17 @@ test('release verify cannot bypass a modified Git checkout by supplying the old 
   assert.notEqual(rejected.status, 0);
   assert.match(rejected.stderr, /matching clean checkout/);
 });
+
+test('platform preview is independently identified and never fetches the production health endpoint', async () => {
+  const preview = normalizeBuildInfo({ ...build, target: 'crazygames-preview' });
+  assert.equal(preview.target, 'crazygames-preview');
+  assert.match(buildLabel(preview), /CRAZYGAMES-PREVIEW/);
+  const server = await readServerBuild({
+    target: preview.target,
+    protocol: 'https:',
+    request: async () => {
+      assert.fail('Preview must not fetch health');
+    },
+  });
+  assert.equal(server.status, 'offline');
+});

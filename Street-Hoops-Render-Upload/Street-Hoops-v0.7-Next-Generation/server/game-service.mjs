@@ -9,6 +9,7 @@ import { CURRENT_PROTOCOL, LEGACY_PROTOCOL, wireErrors } from '../public/shared/
 import { matchEventForWire } from './state-snapshot.mjs';
 import { planSolo } from './solo-service.mjs';
 import { createMatchOutcomes } from './match-outcomes.mjs';
+import { isCrazyGamesAccount } from './accounts/crazygames-profile.mjs';
 import { matchQueuedPlayers } from './matchmaking-service.mjs';
 
 /** @typedef {ReturnType<typeof import('./account-services.mjs').createAccountServices>} AccountServices */
@@ -27,6 +28,7 @@ export function createGameService({ auth, economy }) {
    * @property {string} account
    * @property {string|null} authToken
    * @property {string} cookieToken
+   * @property {boolean} platform
    * @property {number} authExpires
    * @property {number} operationVersion
    * @property {MatchSession|null} room
@@ -56,6 +58,7 @@ export function createGameService({ auth, economy }) {
    * @property {import('../public/shared/game/events.js').GameEvent[]} events
    * @property {number} teamSize
    * @property {boolean} ranked
+   * @property {FriendLobby} [friendly]
    * @property {boolean} quick
    * @property {boolean} [public]
    * @property {number} [target]
@@ -66,7 +69,7 @@ export function createGameService({ auth, economy }) {
    */
   /**
    * @typedef {Pick<MatchSession, 'code'|'map'|'target'|'public'|'ranked'|'quick'|'teamSize'|'solo'> & {
-   *   slots: (Pick<ReturnType<typeof makeSlot>, 'peer'|'type'|'account'|'style'> & {ready?: boolean} | null)[],
+   *   slots: (Pick<ReturnType<typeof makeSlot>, 'peer'|'type'|'account'|'style'|'displayName'> & {ready?: boolean} | null)[],
    *   game?: Game,
    * }} RoomStatus
    */
@@ -77,6 +80,11 @@ export function createGameService({ auth, economy }) {
     rankedQueue = new Map(),
     /** @type {Set<Peer>} */
     peers = new Set();
+  /** @typedef {{id: string, size: number, members: {peer: Peer, profile: Profile, ready: boolean}[], playing: boolean}} FriendLobby */
+  /** @type {Map<string, FriendLobby>} */
+  const friends = new Map();
+  /** @type {Map<Peer, FriendLobby>} */
+  const friendByPeer = new Map();
   /** @type {WeakMap<Peer, {tail: Promise<void>, pending: number}>} */
   const controlQueues = new WeakMap();
   /** @type {Set<Promise<void>>} */
@@ -125,7 +133,7 @@ export function createGameService({ auth, economy }) {
    * @param {string} [cookieToken]
    * @returns {Peer}
    */
-  function connect(transmit, available = () => true, cookieToken = '') {
+  function connect(transmit, available = () => true, cookieToken = '', platform = false) {
     const peer = {
       transmit,
       available,
@@ -136,6 +144,7 @@ export function createGameService({ auth, economy }) {
       account: '',
       authToken: null,
       cookieToken,
+      platform,
       authExpires: 0,
       operationVersion: 0,
     };
@@ -175,7 +184,7 @@ export function createGameService({ auth, economy }) {
               connected: !!p.peer,
               ready: !!p.ready,
               type: p.type,
-              name: p.account || 'Guest',
+              name: p.displayName || p.account || 'Guest',
               style: p.style,
             }
           : null,
@@ -272,6 +281,17 @@ export function createGameService({ auth, economy }) {
   function finalize(r, winner, leavers = []) {
     if (r.phase !== 'playing' && r.phase !== 'reconnecting') return;
     r.phase = 'finalizing';
+    if (r.friendly) {
+      const lobby = r.friendly;
+      const finished = finishMatch(r.game, winner);
+      if (finished) r.events.push(finished);
+      broadcast(r, stateMessage(r, ++r.seq));
+      closeRoom(r);
+      lobby.playing = false;
+      for (const member of lobby.members) member.ready = false;
+      reportFriends(lobby);
+      return;
+    }
     const payload = r.solo ? soloResult(r, r.solo) : rankedResult(r, winner, leavers);
     const finished = finishMatch(r.game, winner);
     if (finished) r.events.push(finished);
@@ -312,6 +332,17 @@ export function createGameService({ auth, economy }) {
   /** @param {Peer} p */
   function detach(p, explicit = false) {
     cancelSearch(p);
+    const lobby = friendByPeer.get(p);
+    if (lobby) {
+      const r = p.room;
+      const id = p.id;
+      if (r && id !== null) finalize(r, 1 - teamOf(id), [id]);
+      friendByPeer.delete(p);
+      lobby.members = lobby.members.filter((member) => member.peer !== p);
+      if (lobby.members.length) reportFriends(lobby);
+      else friends.delete(lobby.id);
+      return;
+    }
     const r = p.room;
     const id = p.id;
     if (!r || id === null) return;
@@ -338,6 +369,7 @@ export function createGameService({ auth, economy }) {
       input: blankInput(),
       type: profile.progress.type,
       account: peer.account,
+      displayName: profile.displayName || peer.account,
       style: profile.style,
       build: profile.progress,
       gone: 0,
@@ -370,6 +402,7 @@ export function createGameService({ auth, economy }) {
           {
             peer,
             account: peer.account,
+            displayName: profile.displayName || peer.account,
             type: profile.progress.type,
             style: profile.style,
             ready: true,
@@ -494,13 +527,14 @@ export function createGameService({ auth, economy }) {
     return pairing;
   }
   function serverFull() {
-    return rooms.size + rankedQueue.size + outcomes.pendingCount >= SESSION_LIMIT;
+    return rooms.size + rankedQueue.size + friends.size + outcomes.pendingCount >= SESSION_LIMIT;
   }
   /** @param {Peer} p */
   function otherSession(p) {
     const queued = rankedQueue.get(p.account);
     return (
       (queued && queued.peer !== p) ||
+      [...friendByPeer.keys()].some((peer) => peer !== p && peer.account === p.account) ||
       [...rooms.values()].some((r) => r !== p.room && r.slots.some((s) => s.account === p.account))
     );
   }
@@ -573,11 +607,16 @@ export function createGameService({ auth, economy }) {
       send(p, { type: 'error', ...wireErrors.accountChanged });
       return;
     }
-    if (!session || pending.revoked.has(session.name) || session.expires <= Date.now()) {
+    if (
+      !session ||
+      (p.platform && !isCrazyGamesAccount(session.name)) ||
+      pending.revoked.has(session.name) ||
+      session.expires <= Date.now()
+    ) {
       send(p, { type: 'error', ...wireErrors.auth });
       return;
     }
-    if (p.room || rankedQueue.get(p.account)?.peer === p) {
+    if (p.room || friendByPeer.has(p) || rankedQueue.get(p.account)?.peer === p) {
       error(p, 'Leave the room before changing accounts');
       return;
     }
@@ -710,7 +749,7 @@ export function createGameService({ auth, economy }) {
       announceSearch(existing);
       return;
     }
-    if (p.room) {
+    if (p.room || friendByPeer.has(p)) {
       error(p, 'Finish or leave your current match first.');
       return;
     }
@@ -733,7 +772,11 @@ export function createGameService({ auth, economy }) {
               .trim()
               .toLowerCase()
           : '';
-    if (partner && (!/^[a-z0-9_]{3,24}$/.test(partner) || partner === p.account)) {
+    if (
+      partner &&
+      ((!/^[a-z0-9_]{3,24}$/.test(partner) && !isCrazyGamesAccount(partner)) ||
+        partner === p.account)
+    ) {
       error(p, 'Enter a different valid teammate username.');
       return;
     }
@@ -767,6 +810,139 @@ export function createGameService({ auth, economy }) {
     await pairRanked();
     return;
   }
+  /** @param {FriendLobby} lobby */
+  function reportFriends(lobby) {
+    for (const member of lobby.members)
+      send(member.peer, {
+        type: 'friend-lobby',
+        lobby: lobby.id,
+        teamSize: lobby.size,
+        playing: lobby.playing,
+        joinable: !lobby.playing && lobby.members.length < lobby.size * TEAM_COUNT,
+        members: lobby.members.map((m) => ({
+          name: m.profile.displayName || m.peer.account,
+          ready: m.ready,
+        })),
+      });
+  }
+  /** @param {FriendLobby} lobby */
+  function startFriends(lobby) {
+    if (
+      lobby.playing ||
+      lobby.members.length !== lobby.size * TEAM_COUNT ||
+      !lobby.members.every(
+        (m) =>
+          m.ready &&
+          !m.peer.closed &&
+          m.peer.available() &&
+          m.peer.authExpires > Date.now() &&
+          !m.peer.room,
+      )
+    )
+      return;
+    const slots = lobby.members.map((m) => makeSlot(m.peer, m.profile));
+    /** @type {MatchSession} */
+    const r = {
+      ...rankedOptions,
+      code: newCode(),
+      matchId: token(),
+      slots,
+      styles: slots.map((slot) => slot.style),
+      game: createGame({
+        ...rankedOptions,
+        teamSize: lobby.size,
+        types: slots.map((slot) => slot.type),
+        seed: randomBytes(4).readUInt32BE(0),
+      }),
+      teamSize: lobby.size,
+      ranked: false,
+      quick: false,
+      public: false,
+      friendly: lobby,
+      phase: 'playing',
+      seq: 0,
+      events: [],
+    };
+    lobby.playing = true;
+    rooms.set(r.code, r);
+    reportFriends(lobby);
+    slots.forEach((slot, id) => {
+      if (!slot.peer) return;
+      slot.peer.room = r;
+      slot.peer.id = id;
+      joined(slot.peer, r.code, id, slot.token, false);
+    });
+    broadcast(r, startMessage(r));
+    announce(r);
+  }
+  /** @param {Peer} p @param {any} m */
+  async function friend(p, m) {
+    const current = operation(p);
+    if (
+      !p.platform ||
+      !p.account ||
+      !isCrazyGamesAccount(p.account) ||
+      (await auth.accountFor(p.authToken)) !== p.account ||
+      !current() ||
+      p.authExpires <= Date.now()
+    ) {
+      if (current()) error(p, 'Sign in with CrazyGames to join a friend match.');
+      return;
+    }
+    const existing = friendByPeer.get(p);
+    if (m.type === 'friend-ready') {
+      if (!existing || existing.playing) {
+        error(p, 'Join a waiting friend lobby first.');
+        return;
+      }
+      const member = existing.members.find((member) => member.peer === p);
+      if (member) member.ready = true;
+      reportFriends(existing);
+      startFriends(existing);
+      return;
+    }
+    if (
+      existing ||
+      p.room ||
+      rankedQueue.has(p.account) ||
+      otherSession(p) ||
+      outcomes.pendingFor(p.account)
+    ) {
+      error(p, 'Leave the current session first.');
+      return;
+    }
+    const profile = await economy.profile(p.account);
+    if (!current()) return;
+    if (
+      p.authExpires <= Date.now() ||
+      friendByPeer.has(p) ||
+      p.room ||
+      rankedQueue.has(p.account) ||
+      otherSession(p) ||
+      outcomes.pendingFor(p.account)
+    ) {
+      error(p, 'Your session changed. Try again.');
+      return;
+    }
+    let lobby = friends.get(m.lobby);
+    if (m.type === 'friend-create') {
+      if (serverFull()) {
+        error(p, 'Server is full.');
+        return;
+      }
+      lobby = { id: token(), size: m.teamSize, members: [], playing: false };
+      friends.set(lobby.id, lobby);
+    }
+    if (!lobby || lobby.playing || lobby.members.length >= lobby.size * TEAM_COUNT) {
+      error(p, 'Friend room is unavailable or full.');
+      return;
+    }
+    p.result = null;
+    lobby.members.push({ peer: p, profile, ready: true });
+    friendByPeer.set(p, lobby);
+    reportFriends(lobby);
+    startFriends(lobby);
+  }
   /** @param {Peer} p @param {any} m */
   async function solo(p, m) {
     const current = operation(p);
@@ -780,7 +956,7 @@ export function createGameService({ auth, economy }) {
       error(p, 'Sign in to save training and story progress');
       return;
     }
-    if (p.room) {
+    if (p.room || friendByPeer.has(p)) {
       error(p, 'Finish or leave your current session first.');
       return;
     }
@@ -995,7 +1171,7 @@ export function createGameService({ auth, economy }) {
   }
 
   return {
-    countRooms: () => rooms.size + rankedQueue.size,
+    countRooms: () => rooms.size + rankedQueue.size + friends.size,
     counts: () => ({
       rooms: rooms.size,
       queued: rankedQueue.size,
@@ -1022,6 +1198,7 @@ export function createGameService({ auth, economy }) {
       resume: serializeControl(resume),
       ranked: serializeControl(ranked),
       solo: serializeControl(solo),
+      friend: serializeControl(friend),
       removed,
       inRoom,
     },

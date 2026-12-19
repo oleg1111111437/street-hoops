@@ -11,12 +11,28 @@ import {
 const { version } = metadata;
 
 const mode = process.argv[2] ?? 'offline';
-if (mode !== 'web' && mode !== 'offline') throw Error(`Unknown build target: ${mode}`);
+if (
+  mode !== 'web' &&
+  mode !== 'offline' &&
+  mode !== 'crazygames-preview' &&
+  mode !== 'crazygames-online'
+)
+  throw Error(`Unknown build target: ${mode}`);
 
 const root = new URL('./', import.meta.url);
 const source = new URL('public/', root);
 const output = new URL(`dist/${mode}/`, root);
-const web = mode === 'web';
+const preview = mode === 'crazygames-preview';
+const platform = mode === 'crazygames-online';
+let backend = '';
+if (platform) {
+  const url = new URL(process.env.CRAZYGAMES_BACKEND_ORIGIN || '');
+  const local = url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname);
+  if (url.origin !== process.env.CRAZYGAMES_BACKEND_ORIGIN || (!local && url.protocol !== 'https:'))
+    throw Error('Set CRAZYGAMES_BACKEND_ORIGIN to an exact HTTPS origin.');
+  backend = url.origin;
+}
+const web = mode !== 'offline';
 const [html, styles, result] = await Promise.all([
   readFile(new URL('index.html', source), 'utf8'),
   build({
@@ -54,10 +70,18 @@ if (styles.outputFiles.length !== 1) throw Error('Expected one browser CSS entry
 const css = styles.outputFiles[0].text;
 if (result.outputFiles.length !== 1) throw Error('Expected one browser JavaScript entry');
 const script = result.outputFiles[0].text;
+const entry =
+  preview || platform
+    ? inline(
+        html,
+        '<script type="module" src="game.js"></script>',
+        '<script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>\n    <script type="module" src="game.js"></script>',
+      )
+    : html;
 const versioned = inline(
-  html,
+  entry,
   '</head>',
-  `<meta name="street-hoops-version" content="${version}"></head>`,
+  `<meta name="street-hoops-version" content="${version}">${platform ? `<meta name="street-hoops-platform-backend" content="${backend}">` : ''}</head>`,
 );
 const identity = createBuildIdentity({
   target: mode,
@@ -77,7 +101,7 @@ const identifiedScript = identifyScript(identity, script);
 await mkdir(output, { recursive: true });
 // Invalidate before any artifact is replaced: a partial build must never retain
 // a previous release manifest that appears to describe the newly written files.
-await rm(new URL('dist/release-manifest.json', root), { force: true });
+if (!preview && !platform) await rm(new URL('dist/release-manifest.json', root), { force: true });
 
 if (web) {
   await Promise.all([
@@ -97,5 +121,13 @@ if (web) {
     `<script>${identifiedScript}</script>`,
   );
   await writeFile(new URL('Street-Hoops-Offline.html', output), offline);
+}
+if (preview || platform) {
+  const size =
+    Buffer.byteLength(identifiedHtml) +
+    Buffer.byteLength(identifiedCss) +
+    Buffer.byteLength(identifiedScript);
+  if (size > 20_000_000) throw Error('Preview exceeds 20 MB mobile download budget');
+  console.log(`Preview local payload: ${size} bytes (not a measured platform download)`);
 }
 console.log(`Built ${mode} in dist/${mode}`);

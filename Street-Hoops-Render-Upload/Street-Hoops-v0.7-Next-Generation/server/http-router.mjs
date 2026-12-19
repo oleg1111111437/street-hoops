@@ -4,6 +4,7 @@ import { StorageUnavailableError } from './accounts/storage-error.mjs';
 import { readSessionCookie, sessionCookie } from './session-cookie.mjs';
 import { acceptsOrigin } from './request-origin.mjs';
 import { createStaticFiles } from './static-files.mjs';
+import { isCrazyGamesAccount } from './accounts/crazygames-profile.mjs';
 
 /** @typedef {import('node:http').IncomingMessage} Request */
 /** @typedef {import('node:http').ServerResponse} Response */
@@ -47,7 +48,8 @@ async function body(req) {
  *   webBase: string,
  *   secureCookies?: boolean,
  *   publicOrigin?: string,
- *   sendRecovery?: ((message: {email: string, token: string}) => Promise<void>) | null
+ *   sendRecovery?: ((message: {email: string, token: string}) => Promise<void>) | null,
+ *   crazyGames?: {origin: string, verify: (token: unknown) => Promise<{userId: string, username: string}>}|null
  * }} dependencies
  */
 export function createHttpRouter({
@@ -63,6 +65,7 @@ export function createHttpRouter({
   secureCookies = false,
   publicOrigin = '',
   sendRecovery = null,
+  crazyGames = null,
 }) {
   /** @type {Map<string, {since: number, n: number}>} */
   const authRate = new Map();
@@ -241,21 +244,71 @@ export function createHttpRouter({
   /** @param {Request} req @param {Response} res @param {URL} url */
   async function api(req, res, url) {
     try {
-      if (!acceptsOrigin(req.headers.origin, req.headers.host, publicOrigin)) {
+      const platform = url.pathname.startsWith('/api/crazygames/');
+      if (platform) {
+        if (!crazyGames || req.headers.origin !== crazyGames.origin) {
+          json(res, 403, { error: 'Platform origin not configured' });
+          req.resume();
+          return;
+        }
+        res.setHeader('Access-Control-Allow-Origin', crazyGames.origin);
+        res.setHeader('Vary', 'Origin');
+        if (req.method === 'OPTIONS') {
+          res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+          res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+          res.writeHead(204).end();
+          return;
+        }
+      } else if (!acceptsOrigin(req.headers.origin, req.headers.host, publicOrigin)) {
         json(res, 403, { error: 'Origin mismatch' });
         req.resume();
         return;
       }
       const method = req.method;
-      const route = url.pathname;
+      const route = platform ? url.pathname.replace('/api/crazygames/', '/api/') : url.pathname;
+      if (platform && crazyGames && route === '/api/session' && method === 'POST') {
+        rateLimit(req);
+        const b = await body(req);
+        const identity = await crazyGames.verify(b.token);
+        const result = await auth.signInCrazyGames(identity);
+        json(res, 200, {
+          ...envelope({
+            profile: result.profile,
+            account: result.account,
+            expires: result.expires,
+          }),
+          token: result.token,
+        });
+        return;
+      }
+      if (
+        platform &&
+        ![
+          '/api/profile',
+          '/api/leaderboard',
+          '/api/upgrade',
+          '/api/build',
+          '/api/story/choice',
+          '/api/buy',
+          '/api/equip/remove',
+          '/api/appearance',
+          '/api/settings',
+          '/api/logout',
+        ].includes(route)
+      ) {
+        json(res, 404, { error: 'Unknown platform endpoint' });
+        req.resume();
+        return;
+      }
       if (route.startsWith('/api/account/')) {
         await browserAccount(req, res, route);
         return;
       }
       const cookie = readSessionCookie(req.headers.cookie);
-      const cookieAuth = req.headers.authorization === undefined;
+      const cookieAuth = !platform && req.headers.authorization === undefined;
       const token = cookieAuth ? cookie : bearer(req);
       let name = await auth.accountFor(token);
+      if (platform && !isCrazyGamesAccount(name)) name = null;
       if (route === '/api/leaderboard' && method === 'GET') {
         json(res, 200, {
           leaders: await economy.leaders(url.searchParams.get('mode') === '2' ? 2 : 1),
@@ -285,13 +338,21 @@ export function createHttpRouter({
         return;
       }
       if (method === 'POST') {
-        if (!req.headers.authorization) requireCookieOrigin(req);
+        if (!platform && !req.headers.authorization) requireCookieOrigin(req);
         const b = await body(req);
         // Reading the body can outlive the session's validity.
         name = await auth.accountFor(token);
+        if (platform && !isCrazyGamesAccount(name)) name = null;
         if (cookieAuth) requireExpectedAccount(req, name);
         if (!name) {
           json(res, 401, { error: 'Sign in first' });
+          return;
+        }
+        if (platform && route === '/api/settings') {
+          await auth.withSession(token, name, (account) =>
+            economy.updateSettings(account, b.settings),
+          );
+          json(res, 200, envelope(await auth.accountSession(token)));
           return;
         }
         if (route === '/api/upgrade') {
@@ -347,7 +408,7 @@ export function createHttpRouter({
         if (route === '/api/logout') {
           await auth.logout(token);
           revokeConnections(name, token);
-          if (!req.headers.authorization)
+          if (!platform && !req.headers.authorization)
             res.setHeader('Set-Cookie', sessionCookie('', secureCookies, 0));
           json(res, 200, { ok: true });
           return;

@@ -125,6 +125,8 @@
             <div class="home-copy">
               <h1>THE COURT<br /><em>IS YOURS.</em></h1>
               <p class="lead">Find your rhythm. Earn your place.</p>
+              <button id="homeQuickPlay" class="primary home-quick-play">PLAY NOW · 1V1 VS CPU</button>
+              <div class="preview-entry"><button id="previewPractice" class="ghost">FREE PRACTICE</button><p>Platform test build · local matches only</p></div>
               <button id="homeCareer" class="story-teaser">
                 <span class="story-teaser-kicker"
                   ><span>STORY MODE</span><span id="homeStoryMeta"></span
@@ -352,6 +354,19 @@
         </button>
       </div>
     </section>
+    <div id="touchControls" hidden aria-label="Touch controls">
+      <div class="touch-stick" data-stick aria-label="Move"><i></i></div>
+      <div class="touch-actions">
+        <button data-slot="cross" data-action="cross" tabindex="-1">CROSS</button>
+        <button data-slot="spin" data-action="spin" tabindex="-1">SPIN</button>
+        <button data-slot="step" data-action="step" tabindex="-1">STEP BACK</button>
+        <button data-slot="fake" data-action="fake" tabindex="-1">FAKE</button>
+        <button data-slot="pass" data-action="pass" tabindex="-1" hidden>PASS</button>
+        <button data-slot="boost" data-action="boost" tabindex="-1" hidden>BOOST</button>
+        <button data-slot="sprint" data-action="sprint" tabindex="-1">SPRINT</button>
+        <button class="touch-shoot" data-slot="primary" data-action="shoot" tabindex="-1">SHOOT / DUNK</button>
+      </div>
+    </div>
     <aside id="replayOverlay" hidden aria-label="Instant replay">
       <div class="replay-label"><i></i><span>INSTANT REPLAY</span><strong id="replayTitle"></strong></div>
       <button id="skipReplay" class="ghost">SKIP REPLAY <kbd>ENTER</kbd></button>

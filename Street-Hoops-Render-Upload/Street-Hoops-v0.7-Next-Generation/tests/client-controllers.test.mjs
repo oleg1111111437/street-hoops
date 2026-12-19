@@ -293,3 +293,27 @@ test('cookie transport authenticates only after handshake and never sends a bear
   );
   transport.close();
 });
+
+test('audio does not replay a bounce when a snapshot begins with the ball on the floor', () => {
+  const state = createGame();
+  const sounds = /** @type {string[]} */ ([]);
+  state.ball.owner = 0;
+  state.ball.y = 0.12;
+  const audio = createAudioCues((sound) => sounds.push(sound));
+  audio.reset(state);
+  for (const height of [0.12, 0.22, 0.18, 0.21, 0.19]) {
+    state.ball.y = height;
+    audio.observe(state);
+  }
+  assert.deepEqual(sounds, []);
+  state.ball.y = 0.4;
+  audio.observe(state);
+  state.ball.y = 0.12;
+  audio.observe(state);
+  assert.deepEqual(sounds, ['bounce']);
+  state.ball.y = 0.4;
+  audio.observe(state);
+  state.ball.y = 0.12;
+  audio.observe(state);
+  assert.deepEqual(sounds, ['bounce']);
+});

@@ -25,7 +25,7 @@ const maxMessagesPerSecond = 140;
 export function createWebSocketTransport(
   game,
   metrics,
-  { pingEveryMs = 30000, pongTimeoutMs = 90000, publicOrigin = '' } = {},
+  { pingEveryMs = 30000, pongTimeoutMs = 90000, publicOrigin = '', crazyGamesOrigin = '' } = {},
 ) {
   const server = new WebSocketServer({
     noServer: true,
@@ -71,11 +71,14 @@ export function createWebSocketTransport(
    * @param {Buffer} head
    */
   function upgrade(req, stream, head) {
-    const cookieToken = readSessionCookie(req.headers.cookie);
+    const platform = req.url === '/ws/crazygames';
+    const cookieToken = platform ? '' : readSessionCookie(req.headers.cookie);
     if (
       closing ||
-      req.url !== '/ws' ||
-      !acceptsOrigin(req.headers.origin, req.headers.host, publicOrigin) ||
+      (platform
+        ? !crazyGamesOrigin || req.headers.origin !== crazyGamesOrigin
+        : req.url !== '/ws' ||
+          !acceptsOrigin(req.headers.origin, req.headers.host, publicOrigin)) ||
       (cookieToken && (!req.headers.origin || req.headers['sec-fetch-site'] === 'cross-site')) ||
       req.headers['sec-websocket-version'] !== '13' ||
       connections.size >= maxConnections
@@ -110,7 +113,7 @@ export function createWebSocketTransport(
         }
         client.send(packet.data);
       };
-      const peer = game.connect(transmit, available, cookieToken);
+      const peer = game.connect(transmit, available, cookieToken, platform);
       let window = performance.now();
       let count = 0;
 

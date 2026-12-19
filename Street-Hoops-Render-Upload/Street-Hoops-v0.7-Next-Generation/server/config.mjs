@@ -16,6 +16,10 @@ export function readServerConfig(env = process.env) {
     dbFile: env.DB_PATH || path.join(applicationRoot, 'data', 'hoops.sqlite'),
     storage,
     turso: { url: env.TURSO_DATABASE_URL || '', authToken: env.TURSO_AUTH_TOKEN || '' },
+    crazyGames: {
+      gameId: env.CRAZYGAMES_GAME_ID || '',
+      origin: env.CRAZYGAMES_CLIENT_ORIGIN || '',
+    },
     builtWeb,
     metricsIntervalMs: 30000,
     shutdownGraceMs: 1000,
