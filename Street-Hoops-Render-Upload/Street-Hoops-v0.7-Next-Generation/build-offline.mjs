@@ -81,7 +81,7 @@ const entry =
 const versioned = inline(
   entry,
   '</head>',
-  `<meta name="street-hoops-version" content="${version}">${platform ? `<meta name="street-hoops-platform-backend" content="${backend}">` : ''}</head>`,
+  `<meta name="street-hoops-version" content="${version}">${platform && process.env.CRAZYGAMES_FULL_LAUNCH === '1' ? '<meta name="street-hoops-ads" content="full">' : ''}${platform ? `<meta name="street-hoops-platform-backend" content="${backend}">` : ''}</head>`,
 );
 const identity = createBuildIdentity({
   target: mode,

@@ -36,6 +36,7 @@ import { createLocalRuntime } from './local-runtime.js';
 import { createInstantReplay } from './instant-replay.js';
 import { createSnapshotView } from './snapshot-view.js';
 import { createAudioCues } from './audio-cues.js';
+import { createRematchAds } from './crazygames-ads.js';
 import { createAudioOutput } from './audio-output.js';
 import { loadSettings, saveSettings } from './settings.js';
 import { CLIENT_BUILD, buildLabel, graphicsLabel, readBuildDiagnostics } from './build-info.js';
@@ -137,6 +138,27 @@ const navigation = createNavigation();
 const platform = createCrazyGamesLifecycle(
   previewBuild || platformBuild ? Reflect.get(window, 'CrazyGames')?.SDK : undefined,
 );
+const fullLaunch =
+  platformBuild && !!document.querySelector('meta[name="street-hoops-ads"][content="full"]');
+const adShield = document.createElement('dialog');
+adShield.textContent = 'Preparing rematch…';
+adShield.addEventListener('cancel', (e) => e.preventDefault());
+const ads = createRematchAds(
+  () => Reflect.get(window, 'CrazyGames')?.SDK?.ad,
+  (blocked, playing) => {
+    if (blocked && !playing) {
+      clearInput();
+      platform.setPlaying(false);
+      document.body.append(adShield);
+      adShield.showModal();
+    }
+    if (!blocked) {
+      adShield.close();
+      adShield.remove();
+    }
+    syncAudio();
+  },
+);
 const platformUser = platformBuild
   ? createCrazyGamesUser({
       init: platform.init,
@@ -152,7 +174,9 @@ const {
   play: sound,
   sync: syncAudio,
   dispose: disposeAudio,
-} = createAudioOutput(() => (document.hidden || platform.isMuted() ? 0 : settings.volume));
+} = createAudioOutput(() =>
+  document.hidden || ads.playing || platform.isMuted() ? 0 : settings.volume,
+);
 const touchRoot = $('touchControls');
 const browserMobile = isMobileTouchDevice(navigator);
 const touch = createTouchInput({
@@ -1029,7 +1053,24 @@ const hudScreen = createHudScreen({
     return rankedReward;
   },
   startQuickplay,
-  startLocal,
+  startLocal(practice = false) {
+    if (ads.blocked) return;
+    if (
+      !fullLaunch ||
+      practice ||
+      mode !== 'ai' ||
+      state.phase !== 'over' ||
+      queue.current ||
+      document.hidden ||
+      friendLobby ||
+      soloCurrent
+    )
+      return startLocal(practice);
+    const previous = state;
+    ads.request(() => {
+      if (mode === 'ai' && state === previous) startLocal(false);
+    });
+  },
   rematchFriend,
   get friendlyMatch() {
     return !!friendLobby;
@@ -1085,6 +1126,10 @@ $('cancelQueue').onclick = cancelQuickSearch;
 $('queueDetails').onclick = onlineScreen.showSearch;
 void platform.init().then(updateTouch);
 window.addEventListener('keydown', (e) => {
+  if (ads.blocked) {
+    e.preventDefault();
+    return;
+  }
   if (pendingBind) {
     e.preventDefault();
     if (!isBindingCode(e.code)) {
@@ -1179,6 +1224,7 @@ function bindCanvas() {
 
 /** @param {number} now @param {number} raw */
 function advanceFrame(now, raw) {
+  if (ads.blocked) return;
   syncAudio();
   platform.setPlaying(
     mode !== 'menu' &&
