@@ -176,7 +176,7 @@ const entry = arcade
 const versioned = inline(
   entry,
   '</head>',
-  `<meta name="street-hoops-version" content="${version}">${platform && process.env.CRAZYGAMES_FULL_LAUNCH === '1' ? '<meta name="street-hoops-ads" content="full">' : ''}${platform || partner ? `<meta name="street-hoops-platform-backend" content="${backend}">` : ''}</head>`,
+  `<meta name="street-hoops-version" content="${version}">${(platform && process.env.CRAZYGAMES_FULL_LAUNCH === '1') || (partner && ['playgama', 'gamepush'].includes(channel) && process.env.PORTAL_ADS === channel) ? '<meta name="street-hoops-ads" content="full">' : ''}${platform || partner ? `<meta name="street-hoops-platform-backend" content="${backend}">` : ''}</head>`,
 );
 const identity = createBuildIdentity({
   target: mode,

@@ -1,3 +1,4 @@
+import { rewardStatus, validVideo } from './store-rewards.mjs';
 import { ITEMS, appearance } from '../../public/competitive.js';
 
 export class Inventory {
@@ -8,6 +9,28 @@ export class Inventory {
   constructor(store, profiles) {
     this.store = store;
     this.profiles = profiles;
+  }
+
+  /** @param {string} name @param {boolean} video */
+  async rewards(name, video) {
+    return rewardStatus(await this.profiles.get(name), video);
+  }
+  /** @param {string} name @param {string} today @param {string} [session] @param {unknown} [ticket] */
+  claimBonus(name, today, session, ticket) {
+    return this.store.transaction(async () => {
+      const p = await this.profiles.get(name);
+      const status = rewardStatus(p, !!session);
+      if (today !== status.today) throw Error('New day. Reopen the store.');
+      if (session !== undefined && (!session || !validVideo(session, ticket)))
+        throw Error('Video offer expired.');
+      if (!(session ? status.watched : status.claimed)) {
+        p.storeBonus ??= {};
+        p.storeBonus[session ? 'video' : 'daily'] = status.today;
+        p.hc += session ? status.videoHC : status.dailyHC;
+        await this.profiles.save(p);
+      }
+      return this.profiles.profile(name);
+    });
   }
   /** @param {string} name @param {any} raw */
   cosmetic(name, raw) {

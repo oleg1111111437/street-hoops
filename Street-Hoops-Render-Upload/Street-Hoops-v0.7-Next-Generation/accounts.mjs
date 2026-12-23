@@ -43,6 +43,8 @@ export class Accounts {
     this.flushRecovery = auth.flushRecovery.bind(auth);
     this.updateSettings = profiles.updateSettings.bind(profiles);
     this.cosmetic = inventory.cosmetic.bind(inventory);
+    this.claimBonus = inventory.claimBonus.bind(inventory);
+    this.rewards = inventory.rewards.bind(inventory);
     this.purchase = inventory.purchase.bind(inventory);
     this.unequip = inventory.unequip.bind(inventory);
     this.upgradePlayer = solo.upgradePlayer.bind(solo);

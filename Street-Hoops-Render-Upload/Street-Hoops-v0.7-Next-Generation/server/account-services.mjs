@@ -25,6 +25,8 @@ export function createAccountServices(accounts) {
       upgradePlayer: accounts.upgradePlayer.bind(accounts),
       setBuild: accounts.setBuild.bind(accounts),
       chooseStory: accounts.chooseStory.bind(accounts),
+      claimBonus: accounts.claimBonus,
+      rewards: accounts.rewards,
       purchase: accounts.purchase.bind(accounts),
       unequip: accounts.unequip.bind(accounts),
       cosmetic: accounts.cosmetic.bind(accounts),

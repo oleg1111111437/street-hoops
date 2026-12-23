@@ -1,4 +1,5 @@
 """Browser end-to-end using a local test signing key and SDK double, no live portal."""
+from store_browser import check_store
 import functools
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -25,13 +26,15 @@ def port():
 def stub(token):
     return """
     const token=%s;
-    window.bridge={EVENT_NAME:{AUDIO_STATE_CHANGED:'audio',PAUSE_STATE_CHANGED:'pause'},
+    window.bridge={EVENT_NAME:{REWARDED_STATE_CHANGED:'reward',AUDIO_STATE_CHANGED:'audio',PAUSE_STATE_CHANGED:'pause'},
+      advertisement:{isRewardedSupported:true,on(k,fn){this.callback=fn},off(){this.callback=null},
+      showRewarded(){for(const state of ['opened','rewarded','closed'])this.callback?.(state)}},
       initialize:async()=>{},setGameLoadingProgress(){},platform:{on(){},off(){},sendMessage(){}},
       storage:{get:async keys=>{if(!token)throw Error('Storage unavailable');return keys.map(k=>sessionStorage.getItem(k))},
       set:async(keys,vals)=>keys.forEach((k,i)=>sessionStorage.setItem(k,vals[i]))},
       leaderboards:{type:'in_game',setScore:async(k,v)=>sessionStorage.setItem('test_'+k,String(v))}};
 
-    setTimeout(()=>window.onGPInit?.({player:{id:123,isLoggedIn:!!token,authToken:token,ready:Promise.resolve(),on(){},off(){}}}),300);
+    setTimeout(()=>window.onGPInit?.({ads:{isRewardedAvailable:true,showRewardedVideo:async()=>true},player:{id:123,isLoggedIn:!!token,authToken:token,ready:Promise.resolve(),on(){},off(){}}}),300);
     window.GamePix={
        user:{getUser:async()=>({success:!!token,token})},
        lifecycle:{loading(){},loaded:async()=>{},gameStart(){}},
@@ -54,6 +57,9 @@ def main():
     backend, frontend = port(), port()
     env = dict(os.environ, TEST_BACKEND_PORT=str(backend), TEST_CLIENT_PORT=str(frontend),
                TEST_PROVIDER=provider, GAMEPUSH_PROJECT_ID='123', GAMEPUSH_PUBLIC_TOKEN='test-only', PORTAL_BACKEND_ORIGIN=f"http://127.0.0.1:{backend}")
+    rewards = os.environ.get('STREET_TEST_REWARDS') == '1'
+    if rewards:
+        env.update(PORTAL_ADS=provider)
     subprocess.run(["node","build-offline.mjs","portal-online",provider], cwd=ROOT, env=env, check=True)
     server = subprocess.Popen(["node", "tests/fixtures/partners-local-server.mjs"],
                               cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True)
@@ -115,6 +121,8 @@ def main():
             assert pages[0].evaluate("streetHoops.profile().history")==saved["history"]
             page=pages[0]
             page.bring_to_front()
+            if rewards:
+                check_store(page)
             for item in ['#homeCareer','#storyContinue','#storySkipScene','[data-choice="challenge"]','#enterStoryCourt']:
                 page.locator(item).click(timeout=6000)
             page.wait_for_function("streetHoops.mode()==='online' && streetHoops.profile().progress.choices[0]==='challenge'",timeout=40000)

@@ -38,7 +38,7 @@ import { createLocalRuntime } from './local-runtime.js';
 import { createInstantReplay } from './instant-replay.js';
 import { createSnapshotView } from './snapshot-view.js';
 import { createAudioCues } from './audio-cues.js';
-import { createRematchAds } from './crazygames-ads.js';
+import { createRematchAds, portalAds } from './crazygames-ads.js';
 import { createAudioOutput } from './audio-output.js';
 import { loadSettings, saveSettings } from './settings.js';
 import { CLIENT_BUILD, buildLabel, graphicsLabel, readBuildDiagnostics } from './build-info.js';
@@ -151,6 +151,7 @@ let resultShown = false;
 function claimResult() {
   if (resultShown) return false;
   resultShown = true;
+  if (fullLaunch && mode === 'ai') completedCpuGames++;
   if (snacks && mode === 'ai') {
     try {
       const score = state.score[0];
@@ -185,6 +186,7 @@ const fullLaunch =
 const adShield = document.createElement('dialog');
 adShield.textContent = 'Preparing rematch…';
 adShield.addEventListener('cancel', (e) => e.preventDefault());
+let completedCpuGames = 0;
 const ads = createRematchAds(
   () =>
     snacks?.ad
@@ -198,7 +200,9 @@ const ads = createRematchAds(
               adBreakDone: events.adFinished,
             }),
         }
-      : Reflect.get(window, 'CrazyGames')?.SDK?.ad,
+      : fullLaunch
+        ? portalAds(provider, window)
+        : undefined,
   (blocked, playing) => {
     if (blocked && !playing) {
       clearInput();
@@ -231,7 +235,7 @@ const {
   sync: syncAudio,
   dispose: disposeAudio,
 } = createAudioOutput(() =>
-  hiddenPage() || ads.playing || platform.isMuted() ? 0 : settings.volume,
+  hiddenPage() || ads.blocked || platform.isMuted() ? 0 : settings.volume,
 );
 const touchRoot = $('touchControls');
 const browserMobile = isMobileTouchDevice(navigator);
@@ -992,6 +996,21 @@ const accountScreen = createAccountScreen({
   content,
 });
 const storeScreen = createStoreScreen({
+  api,
+  canReward: () =>
+    fullLaunch &&
+    mode === 'menu' &&
+    !queue.current &&
+    !match.session &&
+    !friendLobby &&
+    !soloCurrent &&
+    !soloPending &&
+    !hiddenPage() &&
+    ads.canReward,
+  rewardVideo: () => {
+    adShield.textContent = 'Loading video…';
+    return ads.reward();
+  },
   updateAccount,
   get account() {
     return identity.profile;
@@ -1131,6 +1150,8 @@ const hudScreen = createHudScreen({
       soloCurrent
     )
       return startLocal(practice);
+    if (fullLaunch && completedCpuGames % 3 !== 0) return startLocal(false);
+    adShield.textContent = 'Preparing rematch…';
     const previous = state;
     ads.request(() => {
       if (mode === 'ai' && state === previous) startLocal(false);

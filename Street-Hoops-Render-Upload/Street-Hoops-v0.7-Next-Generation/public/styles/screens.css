@@ -1016,3 +1016,40 @@ body.char-studio #menu {
 #introSkip[hidden] {
   display: none;
 }
+
+#storeRewards:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 16px;
+  margin: 12px 0;
+  background: linear-gradient(105deg, #38261c, #171c19);
+  border-left: 3px solid #ff894d;
+  color: #fff4df;
+}
+#storeRewards div {
+  margin-right: auto;
+  letter-spacing: 0.06em;
+}
+#storeRewards small {
+  display: block;
+  color: #dfcbb9;
+  letter-spacing: normal;
+  margin-top: 4px;
+}
+#storeRewards span {
+  color: #a7ebc2;
+  font-size: 13px;
+}
+#storeRewards button {
+  width: auto;
+  margin: 0;
+  min-height: 44px;
+  padding: 10px 15px;
+}
+@media (max-width: 540px) {
+  #storeRewards button {
+    flex: 1 1 150px;
+  }
+}

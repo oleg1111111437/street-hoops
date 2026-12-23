@@ -4,6 +4,7 @@ import { StorageUnavailableError } from './accounts/storage-error.mjs';
 import { readSessionCookie, sessionCookie } from './session-cookie.mjs';
 import { acceptsOrigin } from './request-origin.mjs';
 import { createStaticFiles } from './static-files.mjs';
+import { issueVideo } from './accounts/store-rewards.mjs';
 import { portalAccount } from './accounts/crazygames-profile.mjs';
 
 /** @typedef {import('node:http').IncomingMessage} Request */
@@ -49,6 +50,7 @@ async function body(req) {
  *   secureCookies?: boolean,
  *   publicOrigin?: string,
  *   sendRecovery?: ((message: {email: string, token: string}) => Promise<void>) | null,
+ *   storeRewards?:boolean, rewardedProviders?:string[],
  *   partners?: Map<string,{origin:string, verify:(token:unknown)=>Promise<{userId:string,username:string,provider?:string}>}>
  *   crazyGames?: {origin: string, verify: (token: unknown) => Promise<{userId: string, username: string}>}|null
  * }} dependencies
@@ -66,6 +68,8 @@ export function createHttpRouter({
   secureCookies = false,
   publicOrigin = '',
   sendRecovery = null,
+  storeRewards = false,
+  rewardedProviders = [],
   partners = new Map(),
   crazyGames = null,
 }) {
@@ -298,6 +302,10 @@ export function createHttpRouter({
           '/api/upgrade',
           '/api/build',
           '/api/story/choice',
+          '/api/rewards',
+          '/api/rewards/daily',
+          '/api/rewards/start',
+          '/api/rewards/video',
           '/api/buy',
           '/api/equip/remove',
           '/api/appearance',
@@ -342,6 +350,11 @@ export function createHttpRouter({
         req.resume();
         return;
       }
+      const videoAllowed = !!provider && rewardedProviders.includes(provider);
+      if (route === '/api/rewards' && method === 'GET') {
+        json(res, 200, storeRewards ? await economy.rewards(name, videoAllowed) : null);
+        return;
+      }
       if (route === '/api/profile' && method === 'GET') {
         json(res, 200, await economy.profile(name));
         return;
@@ -356,6 +369,40 @@ export function createHttpRouter({
         if (!name) {
           json(res, 401, { error: 'Sign in first' });
           return;
+        }
+        if (storeRewards && route === '/api/rewards/daily') {
+          json(
+            res,
+            200,
+            await auth.withSession(token, name, (account) => economy.claimBonus(account, b.today)),
+          );
+          return;
+        }
+        if (storeRewards && videoAllowed && token) {
+          const session = token;
+          if (route === '/api/rewards/start') {
+            json(
+              res,
+              200,
+              await auth.withSession(session, name, async (account) => {
+                const status = await economy.rewards(account, true);
+                if (status.watched || b.today !== status.today)
+                  throw Error('Reopen the store to check rewards.');
+                return issueVideo(session);
+              }),
+            );
+            return;
+          }
+          if (route === '/api/rewards/video') {
+            json(
+              res,
+              200,
+              await auth.withSession(session, name, (account) =>
+                economy.claimBonus(account, b.today, session, b.ticket),
+              ),
+            );
+            return;
+          }
         }
         if (platform && route === '/api/settings') {
           await auth.withSession(token, name, (account) =>

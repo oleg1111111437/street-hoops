@@ -169,6 +169,8 @@ export function createServer({
         webBase: config.webBase,
         secureCookies: config.secureCookies,
         publicOrigin: config.publicOrigin,
+        storeRewards: config.storeRewards,
+        rewardedProviders: config.rewardedProviders,
         partners,
         crazyGames:
           crazyGamesEnabled && verifyCrazyGames

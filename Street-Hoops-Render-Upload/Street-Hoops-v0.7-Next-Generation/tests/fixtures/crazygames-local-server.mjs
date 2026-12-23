@@ -11,7 +11,7 @@ const keys = createLocalJWKSet({
 });
 const verifyCrazyGames = createCrazyGamesVerifier(gameId, keys);
 const config = {
-  ...readServerConfig({}),
+  ...readServerConfig({ STORE_REWARDS: '1', REWARDED_AD_PROVIDERS: 'crazygames' }),
   host: '127.0.0.1',
   port: Number(process.env.TEST_BACKEND_PORT),
   dbFile: ':memory:',

@@ -1,4 +1,5 @@
 """Browser end-to-end using a local test signing key and SDK double, no live portal."""
+from store_browser import check_store
 import functools
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -22,7 +23,7 @@ def port():
 def stub(token):
     return """
     window.CrazyGames={SDK:{
-      init:async()=>{},
+      init:async()=>{},ad:{requestAd(kind,e){e.adStarted();e.adFinished()}},
       game:{settings:{},gameplayStart(){},gameplayStop(){},
         addSettingsChangeListener(){},removeSettingsChangeListener(){},
         addJoinRoomListener(fn){window.testJoinRoom=fn;},
@@ -47,6 +48,8 @@ def main():
     backend, frontend = port(), port()
     env = dict(os.environ, TEST_BACKEND_PORT=str(backend), TEST_CLIENT_PORT=str(frontend),
                CRAZYGAMES_BACKEND_ORIGIN=f"http://127.0.0.1:{backend}")
+    enabled = os.environ.get('STREET_TEST_REWARDS') == '1'
+    env.update(CRAZYGAMES_FULL_LAUNCH='1' if enabled else '0')
     subprocess.run(["npm", "run", "build:crazygames"], cwd=ROOT, env=env, check=True)
     server = subprocess.Popen(["node", "tests/fixtures/crazygames-local-server.mjs"],
                               cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True)
@@ -96,6 +99,8 @@ def main():
             assert pages[0].evaluate("streetHoops.profile().name")==saved["name"]
             assert pages[0].evaluate("streetHoops.profile().history")==saved["history"]
             # Real UI opens a friendly lobby, friends SDK passes invite to the other page.
+            pages[0].bring_to_front()
+            check_store(pages[0],enabled)
             pages[0].locator('[data-nav="online"]').click()
             pages[0].locator('#friendOne').click()
             pages[0].wait_for_function("window.testRoom?.isJoinable===true")

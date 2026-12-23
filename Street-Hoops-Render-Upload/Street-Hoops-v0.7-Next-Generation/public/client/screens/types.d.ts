@@ -58,6 +58,9 @@ export type AccountContext = ProfileView & {
   openStore: () => void;
 };
 export type StoreContext = ProfileView & {
+  api: Api;
+  canReward: () => boolean;
+  rewardVideo: () => Promise<boolean>;
   localAppearance: ReturnType<typeof import('../../competitive.js').appearance>;
   renderer: ClientRenderer;
   style: Record<string, unknown>[];

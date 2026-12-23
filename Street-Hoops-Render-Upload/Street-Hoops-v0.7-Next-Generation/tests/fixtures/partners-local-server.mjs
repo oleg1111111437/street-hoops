@@ -10,7 +10,10 @@ const keys = createLocalJWKSet({
 const origin = 'http://127.0.0.1:' + process.env.TEST_CLIENT_PORT;
 const channel = process.env.TEST_PROVIDER;
 const config = {
-  ...readServerConfig({}),
+  ...readServerConfig({
+    STORE_REWARDS: process.env.STREET_TEST_REWARDS,
+    REWARDED_AD_PROVIDERS: channel,
+  }),
   host: '127.0.0.1',
   port: Number(process.env.TEST_BACKEND_PORT),
   dbFile: ':memory:',

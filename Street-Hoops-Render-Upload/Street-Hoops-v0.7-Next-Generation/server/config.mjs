@@ -17,6 +17,10 @@ export function readServerConfig(env = process.env) {
     storage,
     turso: { url: env.TURSO_DATABASE_URL || '', authToken: env.TURSO_AUTH_TOKEN || '' },
     playgamaOrigin: env.PLAYGAMA_CLIENT_ORIGIN || '',
+    storeRewards: env.STORE_REWARDS === '1',
+    rewardedProviders: (env.REWARDED_AD_PROVIDERS || '')
+      .split(',')
+      .filter((x) => ['gamepush', 'playgama', 'crazygames'].includes(x)),
     partners: {
       gamepix: { origin: env.GAMEPIX_CLIENT_ORIGIN || '', credential: env.GAMEPIX_GAME_ID || '' },
       gamepush: {
