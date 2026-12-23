@@ -106,3 +106,21 @@ test('online winning basket can replay after the match is already over', () => {
   assert.equal(replay.sample(2850, state, true), null);
   assert.equal(state.phase, 'over');
 });
+
+test('dunk replay frames the rim, moves forwards and recovers at landing', () => {
+  const { state, replay, now } = setup();
+  let tick = -1;
+  for (let i = 0; i < 28; i++) {
+    const frame = replay.sample(now + 100 * i, state, false);
+    assert.ok(frame?.camera.dunk);
+    assert.ok(frame.camera.zoom >= 4 && frame.state.tick >= tick);
+    tick = frame.state.tick;
+  }
+  const p = state.players[0];
+  const settled = poseFor(
+    { ...p, action: 'dunk', actionT: 0, actionDur: 0.78, jump: 0 },
+    state.ball,
+  );
+  const idle = poseFor({ ...p, action: 'idle', actionT: 0, jump: 0 }, state.ball);
+  assert.equal(settled.points.pelvis[1], idle.points.pelvis[1]);
+});

@@ -94,9 +94,12 @@ void main() {
   vec3 secondary = normalize(vec3(0.72, 0.38, -0.59));
   float fillFacing = max(dot(n, secondary), 0.0);
   vec3 fillTone = mix(vec3(0.67, 0.78, 0.98), uLight, 0.42);
-  vec3 fill = albedo * fillTone * fillFacing * 0.20;
+  vec3 fill = albedo * fillTone * fillFacing * 0.29;
   float rim = pow(1.0 - nv, 3.0) * fillFacing * (0.25 + 0.75 * rough);
-  vec3 edge = fillTone * rim * 0.028;
+  vec3 edge = fillTone * rim * 0.105;
+  float bounce = (1.0 - smoothstep(0.0,1.55,vPosition.y)) * max(-n.y,0.0);
+  ambient += albedo * vec3(0.23,0.13,0.07) * bounce;
+  ambient *= 0.62 + 0.38*smoothstep(0.0,0.45,vPosition.y);
   vec3 color = pow(filmic(direct + ambient + fill + edge),vec3(1.0 / 2.2));
   float fog = clamp((length(uEye - vPosition) - 18.0) / 67.0, 0.0, 0.76);
   gl_FragColor = vec4(mix(color,uSky,fog),alpha);

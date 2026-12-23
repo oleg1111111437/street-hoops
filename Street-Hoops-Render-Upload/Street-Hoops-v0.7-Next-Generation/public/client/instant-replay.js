@@ -174,7 +174,10 @@ export function createInstantReplay() {
         return null;
       }
       const { frames, player, points, dunk } = clip;
-      const time = frames[0].time + (frames[frames.length - 1].time - frames[0].time) * progress;
+      const span = frames[frames.length - 1].time - frames[0].time;
+      // Spend more replay time near the finish, keeping both endpoints exact.
+      const clock = dunk ? progress + 0.105 * Math.sin(Math.PI * progress) : progress;
+      const time = frames[0].time + span * clock;
       let i = 1;
       while (i < frames.length - 1 && frames[i].time < time) i++;
       const a = frames[i - 1],
@@ -194,8 +197,9 @@ export function createInstantReplay() {
         progress,
         camera: {
           replay: true,
-          angle: -0.95 + 0.52 * progress,
-          zoom: Math.min(12, 5.4 + distance * 0.8),
+          dunk,
+          angle: dunk ? -1.23 + 0.62 * clock : -0.95 + 0.52 * progress,
+          zoom: dunk ? 4.65 + 0.65 * distance - 0.5 * clock : Math.min(12, 5.4 + distance * 0.8),
           x: shooter.x * 0.65,
           z: (shooter.z + COURT.hoopZ) / 2,
         },

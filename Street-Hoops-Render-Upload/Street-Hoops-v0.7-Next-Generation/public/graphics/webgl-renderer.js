@@ -26,6 +26,7 @@ export class WebGLRenderer {
   court;
   /** @type {string|null} */
   bound = null;
+  casters = new Float32Array(12);
   camera = [0, 0, 0];
   quality = 'high';
   adaptiveScale = 1;
@@ -57,6 +58,7 @@ export class WebGLRenderer {
     let frag = `
 precision mediump float;
 uniform vec3 uColor,uSky,uLight,uEye;
+uniform vec3 uCasters[4];
 uniform float uGlow,uAlpha,uPattern;
 varying vec3 vN,vP;
 void main() {
@@ -88,6 +90,35 @@ void main() {
   vec3 lit=linearBase*(.38+diff*.76+back*.16)*mix(vec3(1.),pow(uLight,vec3(1.2)),.32);
   lit+=uLight*.15*pow(max(dot(n,h),0.),rough)*gloss+linearBase*uGlow;
   lit+=uLight*fresnel*(wet?.045:.012);
+  // Project the four silhouettes along the key light. Penumbra grows with lift.
+  if(uPattern>.5 && n.y>.8){
+    vec2 p=vP.xz;
+    float shade=0.;
+    for(int i=0;i<4;i++){
+      vec3 caster=uCasters[i];
+      vec2 axis=vec2(.53,-.47);
+      vec2 q=p-caster.xy-axis*caster.z;
+      float along=clamp(dot(q,axis)/dot(axis,axis),0.,1.8);
+      float d=length(q-axis*along);
+      float blur=.12+.14*(along+caster.z);
+      float width=.14+.12*smoothstep(.35,1.1,along);
+      shade=max(shade,(1.-smoothstep(width*.32,width+blur,d))*(.46-.18*caster.z));
+    }
+    vec2 pool=p-vec2(0.,-3.8);
+    float key=1./(1.+.045*dot(pool,pool));
+    float sidelight=1./(1.+.16*pow(abs(abs(p.x)-6.),2.)+.058*p.y*p.y);
+    lit*=mix(vec3(.69,.77,.91),vec3(1.43,1.27,1.09),key);
+    lit+=vec3(.014,.028,.052)*sidelight;
+    if(wet||wood){
+      vec3 reflected=reflect(-viewDir,n);
+      vec2 ceiling=p+reflected.xz*(6./max(reflected.y,.16));
+      vec2 strip=vec2(abs(ceiling.x)-5.,mod(ceiling.y+4.,8.)-4.);
+      strip.y+=wet?.09*sin(63.*p.y+sin(11.*p.x)):0.;
+      float shine=1./(1.+dot(strip*vec2(1.6,4.),strip*vec2(1.6,4.)));
+      lit+=uLight*shine*(wet?.44:.16);
+    }
+    lit*=1.-shade;
+  }
   vec3 color=pow(max(lit,vec3(0.)),vec3(1./2.2));
   float fog=clamp((length(uEye-vP)-18.)/67.,0.,.76);
   color=mix(color,uSky,fog);
@@ -118,6 +149,7 @@ void main() {
     gl.useProgram(program);
     this.loc = {};
     for (let k of [
+      'uCasters[0]',
       'uModel',
       'uVP',
       'uColor',
@@ -280,6 +312,16 @@ void main() {
     gl.uniform3fv(this.loc.uEye, camera.eye);
     gl.uniform3fv(this.loc.uSky, sky);
     gl.uniform3fv(this.loc.uLight, C(frame.court.theme.light));
+    this.casters.fill(60);
+    for (let i = 0; i < 4; i++) {
+      const p = frame.players[i];
+      this.casters[3 * i + 2] = p?.pose.jump ?? 0;
+      if (p) {
+        this.casters[3 * i] = p.x;
+        this.casters[3 * i + 1] = p.z;
+      }
+    }
+    gl.uniform3fv(this.loc['uCasters[0]'], this.casters);
     for (const o of this.batches) this.draw(o.kind, o.m, o.col, o.glow, 1, o.pattern);
     for (const o of frame.objects) {
       if ('radius' in o) this.shadow(o.x, o.z, o.radius);

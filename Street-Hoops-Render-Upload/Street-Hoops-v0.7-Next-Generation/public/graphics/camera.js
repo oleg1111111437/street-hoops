@@ -1,6 +1,6 @@
 import { PI, cross, dot, norm, sub } from './geometry.js';
 
-/** @typedef {{angle: number, zoom: number, hero?: boolean, court?: boolean, replay?: boolean, x?: number, z?: number}} CameraPreview */
+/** @typedef {{angle: number, zoom: number, hero?: boolean, court?: boolean, replay?: boolean, dunk?: boolean, x?: number, z?: number}} CameraPreview */
 
 export class CourtCamera {
   eye = [0, 5.6, 13];
@@ -37,8 +37,12 @@ export class CourtCamera {
       if (preview.replay) {
         const cx = preview.x ?? x;
         const cz = preview.z ?? z;
-        eye = [cx + Math.sin(angle) * zoom, 3.2 + zoom * 0.12, cz + Math.cos(angle) * zoom];
-        target = [cx, 1.8, cz];
+        eye = [
+          cx + Math.sin(angle) * zoom,
+          preview.dunk ? 2.25 : 3.2 + zoom * 0.12,
+          cz + Math.cos(angle) * zoom,
+        ];
+        target = [cx, preview.dunk ? 1.96 : 1.8, cz];
       } else if (preview.court) {
         // A composed venue view for the hub/gallery. Player inspection keeps
         // the close portrait camera, and gameplay never uses this branch.

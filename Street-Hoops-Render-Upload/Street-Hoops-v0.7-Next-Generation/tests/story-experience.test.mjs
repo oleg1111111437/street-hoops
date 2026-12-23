@@ -286,3 +286,18 @@ test('catalog rejects missing dialogue and mismatched saved approach IDs', () =>
   emptyScouting[2].scout.plan = '';
   assert.throws(() => validateContent({ chapters: emptyScouting }), /incomplete story briefing/);
 });
+
+test('every film board has one tactical solution and callbacks respect the previous save', async () => {
+  const { filmRoom, filmReply, callbackLine } =
+    await import('../public/client/screens/story-presentation.js');
+  for (const [i, chapter] of CHAPTERS.entries()) {
+    assert.equal(filmRoom(i).match(/data-read=/g)?.length, 2);
+    assert.notEqual(filmReply(i, 0).good, filmReply(i, 1).good);
+    assert.equal(callbackLine(i, {}), '');
+    if (i + 1 < CHAPTERS.length) {
+      const saved = { cleared: [i], choices: { [i]: 'learn' } };
+      assert.ok(callbackLine(i + 1, saved).includes(chapter.place));
+      assert.equal(callbackLine(i + 1, { cleared: [i], choices: { [i]: 'legacy' } }), '');
+    }
+  }
+});
