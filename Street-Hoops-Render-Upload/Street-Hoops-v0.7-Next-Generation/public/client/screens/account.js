@@ -43,7 +43,7 @@ export function createAccountScreen(ctx) {
     if (ctx.identity.platform) {
       ctx.showModal(
         'account',
-        `<h2>${esc(ctx.account.displayName || ctx.account.name)}</h2><p>${esc(ctx.account.division)} · ${ctx.account.rp} RP · ${ctx.account.hc} HC</p><p>Connected to your CrazyGames account. Your progress is saved on the Street Hoops server.</p>`,
+        `<h2>${esc(ctx.account.displayName || ctx.account.name)}</h2><p>${esc(ctx.account.division)} · ${ctx.account.rp} RP · ${ctx.account.hc} HC</p><p>Connected to your gaming account. Your progress is saved on the Street Hoops server.</p>`,
       );
       return;
     }
@@ -72,7 +72,7 @@ export function createAccountScreen(ctx) {
     if (ctx.identity.platform) {
       const active = ctx.showModal(
         'account',
-        '<h2>PLAY WITH YOUR CRAZYGAMES ACCOUNT</h2><p>Sign in to save progress and compete in Ranked. You can play CPU or practice without an account.</p><button class="primary" id="crazyLogin">LOGIN WITH CRAZYGAMES</button><p id="accountStatus" role="status"></p>',
+        '<h2>PLAY WITH YOUR PLATFORM ACCOUNT</h2><p>Sign in to save progress and compete in Ranked. You can play CPU or practice without an account.</p><button class="primary" id="crazyLogin">SIGN IN TO PLAY</button><p id="accountStatus" role="status"></p>',
       );
       const login = button('crazyLogin');
       login.onclick = async () => {

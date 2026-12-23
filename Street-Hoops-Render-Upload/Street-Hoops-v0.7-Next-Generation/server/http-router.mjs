@@ -4,7 +4,7 @@ import { StorageUnavailableError } from './accounts/storage-error.mjs';
 import { readSessionCookie, sessionCookie } from './session-cookie.mjs';
 import { acceptsOrigin } from './request-origin.mjs';
 import { createStaticFiles } from './static-files.mjs';
-import { isCrazyGamesAccount } from './accounts/crazygames-profile.mjs';
+import { portalAccount } from './accounts/crazygames-profile.mjs';
 
 /** @typedef {import('node:http').IncomingMessage} Request */
 /** @typedef {import('node:http').ServerResponse} Response */
@@ -49,6 +49,7 @@ async function body(req) {
  *   secureCookies?: boolean,
  *   publicOrigin?: string,
  *   sendRecovery?: ((message: {email: string, token: string}) => Promise<void>) | null,
+ *   partners?: Map<string,{origin:string, verify:(token:unknown)=>Promise<{userId:string,username:string,provider?:string}>}>
  *   crazyGames?: {origin: string, verify: (token: unknown) => Promise<{userId: string, username: string}>}|null
  * }} dependencies
  */
@@ -65,6 +66,7 @@ export function createHttpRouter({
   secureCookies = false,
   publicOrigin = '',
   sendRecovery = null,
+  partners = new Map(),
   crazyGames = null,
 }) {
   /** @type {Map<string, {since: number, n: number}>} */
@@ -244,14 +246,17 @@ export function createHttpRouter({
   /** @param {Request} req @param {Response} res @param {URL} url */
   async function api(req, res, url) {
     try {
-      const platform = url.pathname.startsWith('/api/crazygames/');
+      const provider = /^\/api\/(crazygames|gamepix|poki|gamepush)\//.exec(url.pathname)?.[1];
+      const platform = !!provider;
+      const channel =
+        provider === 'crazygames' ? crazyGames : provider ? partners.get(provider) : null;
       if (platform) {
-        if (!crazyGames || req.headers.origin !== crazyGames.origin) {
+        if (!channel || req.headers.origin !== channel.origin) {
           json(res, 403, { error: 'Platform origin not configured' });
           req.resume();
           return;
         }
-        res.setHeader('Access-Control-Allow-Origin', crazyGames.origin);
+        res.setHeader('Access-Control-Allow-Origin', channel.origin);
         res.setHeader('Vary', 'Origin');
         if (req.method === 'OPTIONS') {
           res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -265,12 +270,14 @@ export function createHttpRouter({
         return;
       }
       const method = req.method;
-      const route = platform ? url.pathname.replace('/api/crazygames/', '/api/') : url.pathname;
-      if (platform && crazyGames && route === '/api/session' && method === 'POST') {
+      const route = platform
+        ? url.pathname.replace('/api/' + provider + '/', '/api/')
+        : url.pathname;
+      if (platform && channel && route === '/api/session' && method === 'POST') {
         rateLimit(req);
         const b = await body(req);
-        const identity = await crazyGames.verify(b.token);
-        const result = await auth.signInCrazyGames(identity);
+        const identity = await channel.verify(b.token);
+        const result = await auth.signInCrazyGames({ ...identity, provider });
         json(res, 200, {
           ...envelope({
             profile: result.profile,
@@ -308,7 +315,7 @@ export function createHttpRouter({
       const cookieAuth = !platform && req.headers.authorization === undefined;
       const token = cookieAuth ? cookie : bearer(req);
       let name = await auth.accountFor(token);
-      if (platform && !isCrazyGamesAccount(name)) name = null;
+      if (platform && !portalAccount(name, provider)) name = null;
       if (route === '/api/leaderboard' && method === 'GET') {
         json(res, 200, {
           leaders: await economy.leaders(url.searchParams.get('mode') === '2' ? 2 : 1),
@@ -342,7 +349,7 @@ export function createHttpRouter({
         const b = await body(req);
         // Reading the body can outlive the session's validity.
         name = await auth.accountFor(token);
-        if (platform && !isCrazyGamesAccount(name)) name = null;
+        if (platform && !portalAccount(name, provider)) name = null;
         if (cookieAuth) requireExpectedAccount(req, name);
         if (!name) {
           json(res, 401, { error: 'Sign in first' });

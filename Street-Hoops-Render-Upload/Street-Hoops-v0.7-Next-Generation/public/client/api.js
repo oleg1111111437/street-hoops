@@ -9,11 +9,12 @@ const sessionActions = new Set([
   'account/password/reset',
 ]);
 
-/** @param {{offline: boolean, accountName?: () => string, onAccountChanged?: (expected: string) => void, platformOrigin?: string, platformToken?: () => string}} config */
+/** @param {{offline: boolean, accountName?: () => string, onAccountChanged?: (expected: string) => void, provider?:string,platformOrigin?: string, platformToken?: () => string}} config */
 export function createApi({
   offline,
   accountName = () => '',
   onAccountChanged = () => {},
+  provider = 'crazygames',
   platformOrigin = '',
   platformToken = () => '',
 }) {
@@ -28,7 +29,7 @@ export function createApi({
     try {
       res = await fetch(
         platformOrigin
-          ? platformOrigin + '/api/crazygames/' + route.replace(/^account\//, '')
+          ? platformOrigin + '/api/' + provider + '/' + route.replace(/^account\//, '')
           : '/api/' + route,
         {
           method: body === undefined ? 'GET' : 'POST',

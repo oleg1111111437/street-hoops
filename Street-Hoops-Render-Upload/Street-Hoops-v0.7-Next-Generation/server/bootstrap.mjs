@@ -12,8 +12,13 @@ import { createMetrics } from './metrics.mjs';
 import { createWebSocketTransport } from './websocket.mjs';
 import { validateStorage } from './persistence-policy.mjs';
 import { createRecoveryMailer } from './recovery-mailer.mjs';
-import { createCrazyGamesVerifier } from './crazygames-auth.mjs';
-import { validateCrazyGamesConfig } from './crazygames-config.mjs';
+import {
+  createCrazyGamesVerifier,
+  gamePixVerifier,
+  gamePushVerifier,
+  pokiVerifier,
+} from './crazygames-auth.mjs';
+import { validateCrazyGamesConfig, validatePortalOrigin } from './crazygames-config.mjs';
 
 /** @param {string} file @param {ReturnType<typeof readServerConfig>} config */
 function openAccounts(file, config) {
@@ -39,12 +44,13 @@ function listen(server, options) {
   });
 }
 
-/** @param {{config?: ReturnType<typeof readServerConfig>, open?: typeof openAccounts, report?: typeof console.log, sendRecovery?: ReturnType<typeof createRecoveryMailer>, verifyCrazyGames?: ReturnType<typeof createCrazyGamesVerifier>|null}} [options] */
+/** @param {{config?: ReturnType<typeof readServerConfig>, open?: typeof openAccounts, report?: typeof console.log, sendRecovery?: ReturnType<typeof createRecoveryMailer>, verifyPartners?: Partial<Record<'gamepix'|'poki'|'gamepush',ReturnType<typeof gamePixVerifier>>>, verifyCrazyGames?: ReturnType<typeof createCrazyGamesVerifier>|null}} [options] */
 export function createServer({
   config = readServerConfig(),
   open = openAccounts,
   report = console.log,
   sendRecovery = createRecoveryMailer(config),
+  verifyPartners = {},
   verifyCrazyGames = config.crazyGames.gameId
     ? createCrazyGamesVerifier(config.crazyGames.gameId)
     : null,
@@ -117,6 +123,21 @@ export function createServer({
   async function openResources() {
     validateStorage(config);
     const crazyGamesEnabled = validateCrazyGamesConfig(config.crazyGames, config.production);
+    const partners = new Map();
+    for (const provider of /** @type {const} */ (['gamepix', 'poki', 'gamepush'])) {
+      const { origin, credential } = config.partners[provider];
+      if (!origin && !credential) continue;
+      if (!origin || !credential) throw Error('Incomplete portal configuration for ' + provider);
+      validatePortalOrigin(origin, config.production, provider.toUpperCase() + '_CLIENT_ORIGIN');
+      const verify =
+        verifyPartners[provider] ??
+        (provider === 'gamepix'
+          ? gamePixVerifier(credential)
+          : provider === 'gamepush'
+            ? gamePushVerifier(credential)
+            : pokiVerifier(credential));
+      partners.set(provider, { origin, verify });
+    }
     const release = await loadReleaseInfo(config.builtWeb);
     accounts = open(config.dbFile, config);
     try {
@@ -143,6 +164,7 @@ export function createServer({
         webBase: config.webBase,
         secureCookies: config.secureCookies,
         publicOrigin: config.publicOrigin,
+        partners,
         crazyGames:
           crazyGamesEnabled && verifyCrazyGames
             ? { origin: config.crazyGames.origin, verify: verifyCrazyGames }
@@ -172,6 +194,9 @@ export function createServer({
       });
       transport = createWebSocketTransport(game, metrics, {
         publicOrigin: config.publicOrigin,
+        gamepushOrigin: config.partners.gamepush.origin,
+        gamepixOrigin: config.partners.gamepix.origin,
+        pokiOrigin: config.partners.poki.origin,
         crazyGamesOrigin: crazyGamesEnabled ? config.crazyGames.origin : '',
       });
       server.on('upgrade', transport.upgrade);

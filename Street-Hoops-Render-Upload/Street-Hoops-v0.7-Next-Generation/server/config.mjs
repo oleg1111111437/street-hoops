@@ -16,6 +16,14 @@ export function readServerConfig(env = process.env) {
     dbFile: env.DB_PATH || path.join(applicationRoot, 'data', 'hoops.sqlite'),
     storage,
     turso: { url: env.TURSO_DATABASE_URL || '', authToken: env.TURSO_AUTH_TOKEN || '' },
+    partners: {
+      gamepix: { origin: env.GAMEPIX_CLIENT_ORIGIN || '', credential: env.GAMEPIX_GAME_ID || '' },
+      gamepush: {
+        origin: env.GAMEPUSH_CLIENT_ORIGIN || '',
+        credential: env.GAMEPUSH_SECRET_KEY || '',
+      },
+      poki: { origin: env.POKI_CLIENT_ORIGIN || '', credential: env.POKI_TEAM_API_KEY || '' },
+    },
     crazyGames: {
       gameId: env.CRAZYGAMES_GAME_ID || '',
       origin: env.CRAZYGAMES_CLIENT_ORIGIN || '',

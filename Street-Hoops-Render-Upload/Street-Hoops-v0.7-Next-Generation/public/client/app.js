@@ -30,7 +30,7 @@ import { createInputBuffer } from './input.js';
 import { createTouchInput, isMobileTouchDevice } from './touch-input.js';
 import { arcadePlatform } from './arcade.js';
 import { createCrazyGamesLifecycle } from './crazygames-lifecycle.js';
-import { createCrazyGamesUser } from './crazygames-user.js';
+import { createCrazyGamesUser, createPartnerUser } from './crazygames-user.js';
 import { createCrazyGamesSession } from './crazygames-session.js';
 import { createCrazyGamesFriends } from './crazygames-friends.js';
 import { createLocalRuntime } from './local-runtime.js';
@@ -58,12 +58,22 @@ $('clock').replaceChildren(
     (seconds) => new Option(`${seconds} seconds`, String(seconds)),
   ),
 );
+const partner = CLIENT_BUILD.target === 'portal-online';
+const provider = partner ? document.documentElement.dataset.provider : 'crazygames';
+if (
+  (provider !== 'gamepush' &&
+    provider !== 'gamepix' &&
+    provider !== 'poki' &&
+    provider !== 'crazygames') ||
+  (partner && provider === 'crazygames')
+)
+  throw Error('Missing platform.');
 const arcade = CLIENT_BUILD.target === 'arcade';
 const portalName = arcade ? document.documentElement.dataset.portal : '';
 const snacks = portalName === 'gamesnacks' ? Reflect.get(window, 'GameSnacks') : undefined;
 const hiddenPage = () => portalName !== 'gamesnacks' && document.hidden;
 const previewBuild = arcade || CLIENT_BUILD.target === 'crazygames-preview';
-const platformBuild = CLIENT_BUILD.target === 'crazygames-online';
+const platformBuild = partner || CLIENT_BUILD.target === 'crazygames-online';
 const platformBackend = platformBuild
   ? document.querySelector('meta[name=street-hoops-platform-backend]')?.getAttribute('content') ||
     ''
@@ -151,16 +161,20 @@ function claimResult() {
 let toastTimer;
 const navigation = createNavigation();
 let arcadePaused = false;
-const platform = arcade
-  ? arcadePlatform(document.documentElement.dataset.portal || 'local', (value) => {
-      arcadePaused = value;
-      document.body.classList.toggle('arcade-paused', value);
-      clearInput();
-      syncAudio();
-    })
-  : createCrazyGamesLifecycle(
-      previewBuild || platformBuild ? Reflect.get(window, 'CrazyGames')?.SDK : undefined,
-    );
+const platform =
+  arcade || partner
+    ? arcadePlatform(
+        partner ? provider : document.documentElement.dataset.portal || 'local',
+        (value) => {
+          arcadePaused = value;
+          document.body.classList.toggle('arcade-paused', value);
+          clearInput();
+          syncAudio();
+        },
+      )
+    : createCrazyGamesLifecycle(
+        previewBuild || platformBuild ? Reflect.get(window, 'CrazyGames')?.SDK : undefined,
+      );
 const fullLaunch =
   platformBuild && !!document.querySelector('meta[name="street-hoops-ads"][content="full"]');
 const adShield = document.createElement('dialog');
@@ -194,15 +208,17 @@ const ads = createRematchAds(
     syncAudio();
   },
 );
-const platformUser = platformBuild
-  ? createCrazyGamesUser({
-      init: platform.init,
-      getUserModule: () => Reflect.get(window, 'CrazyGames')?.SDK?.user,
-    })
-  : null;
+const platformUser = partner
+  ? createPartnerUser(provider, platform.init)
+  : platformBuild
+    ? createCrazyGamesUser({
+        init: platform.init,
+        getUserModule: () => Reflect.get(window, 'CrazyGames')?.SDK?.user,
+      })
+    : null;
 const platformSession =
   platformUser && platformBackend
-    ? createCrazyGamesSession({ origin: platformBackend, user: platformUser })
+    ? createCrazyGamesSession({ origin: platformBackend, provider, user: platformUser })
     : null;
 const {
   enable: enableAudio,
@@ -275,7 +291,12 @@ let friendPending = null;
 let friendLobby = null;
 const friends = createCrazyGamesFriends({
   init: platform.init,
-  game: () => Reflect.get(window, 'CrazyGames')?.SDK?.game,
+  game: () =>
+    provider === 'gamepix'
+      ? Reflect.get(window, 'GamePix')?.multiplayer
+      : partner
+        ? undefined
+        : Reflect.get(window, 'CrazyGames')?.SDK?.game,
   join: (lobby) => void startFriend({ type: 'friend-join', lobby }),
   instant: () => void startFriend({ type: 'friend-create', teamSize: 1 }),
 });
@@ -491,7 +512,7 @@ const transport = createTransport({
   url: offline
     ? null
     : platformSession
-      ? platformBackend.replace(/^http/, 'ws') + '/ws/crazygames'
+      ? platformBackend.replace(/^http/, 'ws') + '/ws/' + provider
       : `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`,
   token: () => platformSession?.token() || '',
   cookieAuth: () => !platformBuild && identity.profile !== null,
@@ -889,6 +910,7 @@ function settingsSaveFailed(error) {
 let pendingBind = null;
 const onlineScreen = createOnlineScreen({
   platform: platformBuild,
+  noInvites: partner && provider !== 'gamepix',
   preview: previewBuild,
   startFriend,
   inviteFriend: (id) => friends.link(id),
@@ -1670,7 +1692,7 @@ updateDiagnostics();
 if (recoveryToken !== null) accountScreen.openReset(recoveryToken);
 restoreAccount()
   .then(() => {
-    if (platformBuild) void friends.start();
+    if (platformBuild && (!partner || provider === 'gamepix')) void friends.start();
     if (platformUser)
       void platformUser
         .listen(() => {

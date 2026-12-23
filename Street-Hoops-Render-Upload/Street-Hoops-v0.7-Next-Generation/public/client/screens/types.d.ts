@@ -18,6 +18,7 @@ type ProfileView = View & {
 export type Settings = import('../settings.js').Settings;
 export type OnlineContext = View & {
   platform?: boolean;
+  noInvites?:boolean;
   preview?: boolean;
   startFriend?: (command: Record<string, any>) => Promise<void>;
   inviteFriend?: (lobby: string) => string;

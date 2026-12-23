@@ -1,7 +1,7 @@
 import { randomBytes, createHash } from 'node:crypto';
 import { newProfile } from './profiles.mjs';
 import { hashPassword, validatePassword, verifyPassword } from './passwords.mjs';
-import { crazyGamesIdentity, isCrazyGamesAccount } from './crazygames-profile.mjs';
+import { crazyGamesIdentity, portalAccount } from './crazygames-profile.mjs';
 import { RESET_LIFETIME_MS } from './security-policy.mjs';
 
 /** @param {string} value */
@@ -149,15 +149,16 @@ export class AuthSessions {
   }
 
   /** Called only with a server-verified platform identity. No website account is linked.
-   * @param {{userId:string, username:string}} identity */
+   * @param {{userId:string, username:string, provider?:string}} identity */
   async signInCrazyGames(identity) {
-    const { name, key } = crazyGamesIdentity(identity.userId);
+    const { name, key } = crazyGamesIdentity(identity.userId, identity.provider);
+    const display = identity.username || 'Player ' + key.slice(0, 8);
     return this.store.transaction(async () => {
       const existing = await this.store.credentialsFor(name);
       if (!existing) {
         const profile = Object.assign(newProfile(name), {
           crazyGamesKey: key,
-          displayName: identity.username,
+          displayName: display,
         });
         if (!(await this.store.register(name, null, 'disabled', profile)))
           throw new AccountError('Could not create platform profile.', 409);
@@ -169,8 +170,8 @@ export class AuthSessions {
           existing.password !== 'disabled'
         )
           throw new AccountError('Platform identity conflict.', 409);
-        if (profile.displayName !== identity.username) {
-          profile.displayName = identity.username;
+        if (profile.displayName !== display) {
+          profile.displayName = display;
           await this.profiles.save(profile);
         }
       }
@@ -229,7 +230,7 @@ export class AuthSessions {
   migrateSession(token) {
     return this.store.transaction(async () => {
       const session = await this.requireSession(token);
-      if (isCrazyGamesAccount(session.name)) throw new AccountError('Use CrazyGames sign-in.', 403);
+      if (portalAccount(session.name)) throw new AccountError('Use your portal to sign in.', 403);
       await this.logout(token);
       return this.issueSession(session.name, session.remember);
     });
