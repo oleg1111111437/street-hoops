@@ -41,6 +41,7 @@ for (const path of [
   'graphics/athlete-rig.js',
   'graphics/rig-math.js',
   'client/arcade.js',
+  'client/playgama.js',
   'client/audio-output.js',
   'client/crazygames-ads.js',
   'client/build-info.js',
