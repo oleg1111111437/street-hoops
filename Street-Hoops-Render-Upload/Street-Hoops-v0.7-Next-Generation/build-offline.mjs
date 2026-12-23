@@ -12,6 +12,7 @@ const { version } = metadata;
 
 const mode = process.argv[2] ?? 'offline';
 if (
+  mode !== 'arcade' &&
   mode !== 'web' &&
   mode !== 'offline' &&
   mode !== 'crazygames-preview' &&
@@ -21,7 +22,18 @@ if (
 
 const root = new URL('./', import.meta.url);
 const source = new URL('public/', root);
-const output = new URL(`dist/${mode}/`, root);
+const arcade = mode === 'arcade';
+const channels = new Map([
+  ['local', ''],
+  ['gamesnacks', ''],
+  ['playgama', 'https://bridge.playgama.com/v2/stable/playgama-bridge.js'],
+  ['poki', 'https://game-cdn.poki.com/scripts/v2/poki-sdk.js'],
+  ['gamepix', 'https://integration.gamepix.com/sdk/v3/gamepix.sdk.js'],
+  ['yandex', '/sdk.js'],
+]);
+const channel = arcade ? process.argv[3] || 'local' : 'local';
+if (!channels.has(channel)) throw Error('Unknown arcade channel');
+const output = new URL(`dist/${mode}/${arcade ? channel + '/' : ''}`, root);
 const preview = mode === 'crazygames-preview';
 const platform = mode === 'crazygames-online';
 let backend = '';
@@ -46,7 +58,10 @@ const [html, styles, result] = await Promise.all([
   build({
     absWorkingDir: fileURLToPath(root),
     tsconfig: fileURLToPath(new URL('tsconfig.json', root)),
-    entryPoints: ['public/game.js'],
+    entryPoints: arcade ? ['public/game.js', 'public/assets/athlete.js'] : ['public/game.js'],
+    ...(arcade
+      ? { outdir: 'dist/arcade-tmp', splitting: true, chunkNames: 'model', minify: true }
+      : {}),
     bundle: true,
     write: false,
     format: web ? 'esm' : 'iife',
@@ -68,10 +83,40 @@ function inline(markup, marker, value) {
 
 if (styles.outputFiles.length !== 1) throw Error('Expected one browser CSS entry');
 const css = styles.outputFiles[0].text;
-if (result.outputFiles.length !== 1) throw Error('Expected one browser JavaScript entry');
-const script = result.outputFiles[0].text;
-const entry =
-  preview || platform
+if (!arcade && result.outputFiles.length !== 1)
+  throw Error('Expected one browser JavaScript entry');
+const main = arcade
+  ? result.outputFiles.find((f) => f.path.endsWith('/game.js'))
+  : result.outputFiles[0];
+if (!main) throw Error('Missing game entry');
+const script = main.text;
+const extras = result.outputFiles.filter((f) => f !== main && !f.path.endsWith('/athlete.js'));
+const sdk = channels.get(channel);
+const tags =
+  (channel === 'gamepix' ? '<' + 'script>window.GamePixConfig={lifecycle:"manual"}</script>' : '') +
+  (sdk ? `<script src="${sdk}"></script>` : '');
+
+const template =
+  channel === 'playgama'
+    ? inline(
+        html,
+        '<script type="module" src="game.js"></script>',
+        `<script type="module">
+try {
+ await Promise.race([window.bridge.initialize(),new Promise((_,reject)=>setTimeout(reject,8000))]);
+ window.bridge.setGameLoadingProgress(0);
+ window.streetBridgeReady=true;
+} catch {}
+await import('./game.js');
+</script>`,
+      )
+    : html;
+const entry = arcade
+  ? inline(template, '</head>', tags + '</head>')
+      .replace('<html lang="en">', `<html lang="en" data-portal="${channel}">`)
+      .replace('Platform test build · local matches only', 'Arcade · 1v1 and free practice')
+      .replace('story, ranked basketball, and free practice', '1v1 basketball and free practice')
+  : preview || platform
     ? inline(
         html,
         '<script type="module" src="game.js"></script>',
@@ -88,7 +133,7 @@ const identity = createBuildIdentity({
   version,
   html: versioned,
   css,
-  script,
+  script: script + extras.map((f) => f.text).join(''),
   source: readSourceIdentity(fileURLToPath(root)),
 });
 const identifiedHtml = inline(
@@ -98,10 +143,18 @@ const identifiedHtml = inline(
 );
 const identifiedCss = css + `:root{--street-hoops-build-id:${identity.id}}`;
 const identifiedScript = identifyScript(identity, script);
+if (arcade) await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
+if (channel === 'playgama') await writeFile(new URL('playgama-bridge-config.json', output), '{}');
+for (const file of extras) {
+  const filename = file.path.split('/').pop();
+  if (!filename || !/^[-a-zA-Z0-9_]+[.]js$/.test(filename)) throw Error('Invalid chunk');
+  await writeFile(new URL(filename, output), file.contents);
+}
 // Invalidate before any artifact is replaced: a partial build must never retain
 // a previous release manifest that appears to describe the newly written files.
-if (!preview && !platform) await rm(new URL('dist/release-manifest.json', root), { force: true });
+if (!preview && !platform && !arcade)
+  await rm(new URL('dist/release-manifest.json', root), { force: true });
 
 if (web) {
   await Promise.all([

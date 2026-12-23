@@ -28,6 +28,7 @@ import { MOVES, heldBall, localToWorld } from '../motion.js';
 import { appearance } from '../competitive.js';
 import { createInputBuffer } from './input.js';
 import { createTouchInput, isMobileTouchDevice } from './touch-input.js';
+import { arcadePlatform } from './arcade.js';
 import { createCrazyGamesLifecycle } from './crazygames-lifecycle.js';
 import { createCrazyGamesUser } from './crazygames-user.js';
 import { createCrazyGamesSession } from './crazygames-session.js';
@@ -57,7 +58,11 @@ $('clock').replaceChildren(
     (seconds) => new Option(`${seconds} seconds`, String(seconds)),
   ),
 );
-const previewBuild = CLIENT_BUILD.target === 'crazygames-preview';
+const arcade = CLIENT_BUILD.target === 'arcade';
+const portalName = arcade ? document.documentElement.dataset.portal : '';
+const snacks = portalName === 'gamesnacks' ? Reflect.get(window, 'GameSnacks') : undefined;
+const hiddenPage = () => portalName !== 'gamesnacks' && document.hidden;
+const previewBuild = arcade || CLIENT_BUILD.target === 'crazygames-preview';
 const platformBuild = CLIENT_BUILD.target === 'crazygames-online';
 const platformBackend = platformBuild
   ? document.querySelector('meta[name=street-hoops-platform-backend]')?.getAttribute('content') ||
@@ -105,8 +110,9 @@ try {
   canvas = replacement;
   renderer = makeRenderer(canvas, true);
 }
-const storage =
-  previewBuild || platformBuild
+const storage = snacks?.storage
+  ? createStorage(() => snacks.storage)
+  : previewBuild || platformBuild
     ? createStorage(() => {
         throw Error('Isolated preview storage');
       })
@@ -130,21 +136,50 @@ let resultShown = false;
 function claimResult() {
   if (resultShown) return false;
   resultShown = true;
+  if (snacks && mode === 'ai') {
+    try {
+      const score = state.score[0];
+      const best = Math.max(score, Number(storage.getItem('hoops-best')) || 0);
+      storage.setItem('hoops-best', String(best));
+      snacks.score.update(score);
+      snacks.game.gameOver();
+    } catch {}
+  }
   return true;
 }
 /** @type {ReturnType<typeof setTimeout>|undefined} */
 let toastTimer;
 const navigation = createNavigation();
-const platform = createCrazyGamesLifecycle(
-  previewBuild || platformBuild ? Reflect.get(window, 'CrazyGames')?.SDK : undefined,
-);
+let arcadePaused = false;
+const platform = arcade
+  ? arcadePlatform(document.documentElement.dataset.portal || 'local', (value) => {
+      arcadePaused = value;
+      document.body.classList.toggle('arcade-paused', value);
+      clearInput();
+      syncAudio();
+    })
+  : createCrazyGamesLifecycle(
+      previewBuild || platformBuild ? Reflect.get(window, 'CrazyGames')?.SDK : undefined,
+    );
 const fullLaunch =
   platformBuild && !!document.querySelector('meta[name="street-hoops-ads"][content="full"]');
 const adShield = document.createElement('dialog');
 adShield.textContent = 'Preparing rematch…';
 adShield.addEventListener('cancel', (e) => e.preventDefault());
 const ads = createRematchAds(
-  () => Reflect.get(window, 'CrazyGames')?.SDK?.ad,
+  () =>
+    snacks?.ad
+      ? {
+          requestAd: (_kind, events) =>
+            snacks.ad.break({
+              type: 'next',
+              name: 'cpu-rematch',
+              beforeAd: events.adStarted,
+              afterAd: events.adFinished,
+              adBreakDone: events.adFinished,
+            }),
+        }
+      : Reflect.get(window, 'CrazyGames')?.SDK?.ad,
   (blocked, playing) => {
     if (blocked && !playing) {
       clearInput();
@@ -175,7 +210,7 @@ const {
   sync: syncAudio,
   dispose: disposeAudio,
 } = createAudioOutput(() =>
-  document.hidden || ads.playing || platform.isMuted() ? 0 : settings.volume,
+  hiddenPage() || ads.playing || platform.isMuted() ? 0 : settings.volume,
 );
 const touchRoot = $('touchControls');
 const browserMobile = isMobileTouchDevice(navigator);
@@ -437,7 +472,7 @@ function goMenu(keepSearch = false) {
 function input() {
   if (
     !modal.hidden ||
-    document.visibilityState === 'hidden' ||
+    hiddenPage() ||
     !document.hasFocus() ||
     isInterfaceControl(document.activeElement)
   ) {
@@ -1054,14 +1089,14 @@ const hudScreen = createHudScreen({
   },
   startQuickplay,
   startLocal(practice = false) {
-    if (ads.blocked) return;
+    if (arcadePaused || ads.blocked) return;
     if (
-      !fullLaunch ||
+      (!fullLaunch && !snacks?.ad) ||
       practice ||
       mode !== 'ai' ||
       state.phase !== 'over' ||
       queue.current ||
-      document.hidden ||
+      hiddenPage() ||
       friendLobby ||
       soloCurrent
     )
@@ -1126,7 +1161,7 @@ $('cancelQueue').onclick = cancelQuickSearch;
 $('queueDetails').onclick = onlineScreen.showSearch;
 void platform.init().then(updateTouch);
 window.addEventListener('keydown', (e) => {
-  if (ads.blocked) {
+  if (arcadePaused || ads.blocked) {
     e.preventDefault();
     return;
   }
@@ -1173,11 +1208,12 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.release(e.code));
 window.addEventListener('blur', clearInput);
 document.addEventListener('pointerdown', enableAudio, { capture: true });
-document.addEventListener('visibilitychange', () => {
-  clearInput();
-  syncAudio();
-  if (document.hidden) hideReplay();
-});
+if (portalName !== 'gamesnacks')
+  document.addEventListener('visibilitychange', () => {
+    clearInput();
+    syncAudio();
+    if (document.hidden) hideReplay();
+  });
 window.addEventListener('resize', () => {
   renderer.resize();
   settingsScreen.updateResolutionStatus();
@@ -1224,11 +1260,11 @@ function bindCanvas() {
 
 /** @param {number} now @param {number} raw */
 function advanceFrame(now, raw) {
-  if (ads.blocked) return;
+  if (arcadePaused || ads.blocked) return;
   syncAudio();
   platform.setPlaying(
     mode !== 'menu' &&
-      !document.hidden &&
+      !hiddenPage() &&
       document.hasFocus() &&
       modal.hidden &&
       !replay.active &&
@@ -1258,7 +1294,7 @@ function advanceFrame(now, raw) {
       lastInputSent = now;
       send(match.inputCommand(replay.active ? blankInput() : input()));
     }
-  } else if (modal.hidden && !replay.active && !document.hidden && document.hasFocus()) {
+  } else if (modal.hidden && !replay.active && !hiddenPage() && document.hasFocus()) {
     diag.dropped += localRuntime.advance(
       state,
       raw,
@@ -1342,7 +1378,7 @@ function measureFrame(rafFps, fps, ms) {
   renderer.adaptiveScale =
     !settings.adaptive || mode === 'menu'
       ? resolutionPolicy.reset()
-      : resolutionPolicy.sample(fps, modal.hidden && document.visibilityState === 'visible');
+      : resolutionPolicy.sample(fps, modal.hidden && !hiddenPage());
   updateDiagnostics();
 }
 const frameLoop = createFrameLoop({
@@ -1396,7 +1432,7 @@ function requireAccount(next) {
     showModal(
       'account',
       previewBuild
-        ? '<h2>ONLINE PROFILE REQUIRED</h2><p>Story and training progression will be restored by your CrazyGames account when the game server is configured. This developer preview has local practice only.</p><button id="freePractice" class="primary">FREE PRACTICE</button>'
+        ? '<h2>ONLINE PROFILE REQUIRED</h2><p>This edition supports local matches and free practice.</p><button id="freePractice" class="primary">FREE PRACTICE</button>'
         : '<h2>ONLINE PROFILE REQUIRED</h2><p>Use the hosted website to save story, training and shared player progression. Offline practice is available without signing in.</p><button id="freePractice" class="primary">FREE PRACTICE</button>',
     );
     $('freePractice').onclick = () => startLocal(true);
@@ -1580,12 +1616,12 @@ window.addEventListener('unhandledrejection', (e) => {
   diag.errors.push(String(e.reason).slice(0, 200));
   diag.errors = diag.errors.slice(-5);
 });
-document.addEventListener('visibilitychange', () => {
-  frameLoop.resetClock();
-  localRuntime.reset();
-  if (document.visibilityState === 'hidden')
-    void identity.flushSettings().catch(settingsSaveFailed);
-});
+if (portalName !== 'gamesnacks')
+  document.addEventListener('visibilitychange', () => {
+    frameLoop.resetClock();
+    localRuntime.reset();
+    if (hiddenPage()) void identity.flushSettings().catch(settingsSaveFailed);
+  });
 
 window.addEventListener('pagehide', (event) => {
   void identity.flushSettings().catch(settingsSaveFailed);
