@@ -1,5 +1,5 @@
 /**
- * @typedef {{version: string | null, target: 'web' | 'offline' | 'crazygames-preview' | 'crazygames-online' | 'source',
+ * @typedef {{version: string | null, target: 'web' | 'offline' | 'arcade' |'portal-online' | 'crazygames-preview' | 'crazygames-online' | 'source',
  * commit: string | null, baseCommit: string | null, id: string | null,
  * sourceState: 'clean' | 'modified' | 'provided' | 'unidentified' | 'unbuilt'}} BuildInfo
  */
@@ -25,7 +25,14 @@ export function normalizeBuildInfo(value) {
   if (
     typeof b.version !== 'string' ||
     !/^[0-9A-Za-z.+-]{1,64}$/.test(b.version) ||
-    !['web', 'offline', 'crazygames-preview', 'crazygames-online'].includes(String(b.target)) ||
+    ![
+      'web',
+      'offline',
+      'arcade',
+      'portal-online',
+      'crazygames-preview',
+      'crazygames-online',
+    ].includes(String(b.target)) ||
     !contentHash(b.id) ||
     !['clean', 'modified', 'provided', 'unidentified'].includes(String(b.sourceState)) ||
     !(b.commit === null || commitHash(b.commit)) ||
@@ -36,7 +43,10 @@ export function normalizeBuildInfo(value) {
     return unbuilt;
   return Object.freeze({
     version: b.version,
-    target: /** @type {'web'|'offline'|'crazygames-preview'|'crazygames-online'} */ (b.target),
+    target:
+      /** @type {'web'|'offline'|'arcade'|'portal-online'|'crazygames-preview'|'crazygames-online'} */ (
+        b.target
+      ),
     commit: /** @type {string|null} */ (b.commit),
     baseCommit: /** @type {string|null} */ (b.baseCommit),
     id: /** @type {string} */ (b.id),
@@ -93,6 +103,8 @@ export async function readServerBuild({
 } = {}) {
   if (
     target === 'offline' ||
+    target === 'arcade' ||
+    target === 'portal-online' ||
     target === 'crazygames-preview' ||
     target === 'crazygames-online' ||
     !['http:', 'https:'].includes(protocol)

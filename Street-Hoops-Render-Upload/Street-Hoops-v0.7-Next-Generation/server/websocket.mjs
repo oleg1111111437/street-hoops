@@ -25,7 +25,16 @@ const maxMessagesPerSecond = 140;
 export function createWebSocketTransport(
   game,
   metrics,
-  { pingEveryMs = 30000, pongTimeoutMs = 90000, publicOrigin = '', crazyGamesOrigin = '' } = {},
+  {
+    pingEveryMs = 30000,
+    pongTimeoutMs = 90000,
+    publicOrigin = '',
+    gamepushOrigin = '',
+    playgamaOrigin = '',
+    gamepixOrigin = '',
+    pokiOrigin = '',
+    crazyGamesOrigin = '',
+  } = {},
 ) {
   const server = new WebSocketServer({
     noServer: true,
@@ -71,12 +80,31 @@ export function createWebSocketTransport(
    * @param {Buffer} head
    */
   function upgrade(req, stream, head) {
-    const platform = req.url === '/ws/crazygames';
+    const platform =
+      req.url === '/ws/playgama'
+        ? 'playgama'
+        : req.url === '/ws/gamepush'
+          ? 'gamepush'
+          : req.url === '/ws/gamepix'
+            ? 'gamepix'
+            : req.url === '/ws/poki'
+              ? 'poki'
+              : req.url === '/ws/crazygames';
+    const portalOrigin =
+      platform === 'playgama'
+        ? playgamaOrigin
+        : platform === 'gamepush'
+          ? gamepushOrigin
+          : platform === 'gamepix'
+            ? gamepixOrigin
+            : platform === 'poki'
+              ? pokiOrigin
+              : crazyGamesOrigin;
     const cookieToken = platform ? '' : readSessionCookie(req.headers.cookie);
     if (
       closing ||
       (platform
-        ? !crazyGamesOrigin || req.headers.origin !== crazyGamesOrigin
+        ? !portalOrigin || req.headers.origin !== portalOrigin
         : req.url !== '/ws' ||
           !acceptsOrigin(req.headers.origin, req.headers.host, publicOrigin)) ||
       (cookieToken && (!req.headers.origin || req.headers['sec-fetch-site'] === 'cross-site')) ||

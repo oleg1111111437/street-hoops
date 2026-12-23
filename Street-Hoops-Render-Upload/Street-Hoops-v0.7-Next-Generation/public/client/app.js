@@ -15,6 +15,7 @@ import { createRankedQueue } from './ranked.js';
 import { createMatchSession } from './match.js';
 import { ConnectionError, createTransport } from './transport.js';
 import { createAccount, takeResetToken, watchResetLinks } from './account.js';
+import { bridgeSettings, publishRanks } from './playgama.js';
 import { createStorage } from './storage.js';
 import { DEFAULT_SHOT_CLOCK, MATCH_TARGETS, TICK_HZ } from '../shared/game/config.js';
 import { DRILLS, drillMarkers } from '../shared/training.js';
@@ -28,14 +29,16 @@ import { MOVES, heldBall, localToWorld } from '../motion.js';
 import { appearance } from '../competitive.js';
 import { createInputBuffer } from './input.js';
 import { createTouchInput, isMobileTouchDevice } from './touch-input.js';
+import { arcadePlatform } from './arcade.js';
 import { createCrazyGamesLifecycle } from './crazygames-lifecycle.js';
-import { createCrazyGamesUser } from './crazygames-user.js';
+import { createCrazyGamesUser, createPartnerUser } from './crazygames-user.js';
 import { createCrazyGamesSession } from './crazygames-session.js';
 import { createCrazyGamesFriends } from './crazygames-friends.js';
 import { createLocalRuntime } from './local-runtime.js';
 import { createInstantReplay } from './instant-replay.js';
 import { createSnapshotView } from './snapshot-view.js';
 import { createAudioCues } from './audio-cues.js';
+import { createRematchAds } from './crazygames-ads.js';
 import { createAudioOutput } from './audio-output.js';
 import { loadSettings, saveSettings } from './settings.js';
 import { CLIENT_BUILD, buildLabel, graphicsLabel, readBuildDiagnostics } from './build-info.js';
@@ -56,8 +59,23 @@ $('clock').replaceChildren(
     (seconds) => new Option(`${seconds} seconds`, String(seconds)),
   ),
 );
-const previewBuild = CLIENT_BUILD.target === 'crazygames-preview';
-const platformBuild = CLIENT_BUILD.target === 'crazygames-online';
+const partner = CLIENT_BUILD.target === 'portal-online';
+const provider = partner ? document.documentElement.dataset.provider : 'crazygames';
+if (
+  (provider !== 'playgama' &&
+    provider !== 'gamepush' &&
+    provider !== 'gamepix' &&
+    provider !== 'poki' &&
+    provider !== 'crazygames') ||
+  (partner && provider === 'crazygames')
+)
+  throw Error('Missing platform.');
+const arcade = CLIENT_BUILD.target === 'arcade';
+const portalName = arcade ? document.documentElement.dataset.portal : '';
+const snacks = portalName === 'gamesnacks' ? Reflect.get(window, 'GameSnacks') : undefined;
+const hiddenPage = () => portalName !== 'gamesnacks' && document.hidden;
+const previewBuild = arcade || CLIENT_BUILD.target === 'crazygames-preview';
+const platformBuild = partner || CLIENT_BUILD.target === 'crazygames-online';
 const platformBackend = platformBuild
   ? document.querySelector('meta[name=street-hoops-platform-backend]')?.getAttribute('content') ||
     ''
@@ -105,11 +123,15 @@ try {
   renderer = makeRenderer(canvas, true);
 }
 const storage =
-  previewBuild || platformBuild
-    ? createStorage(() => {
-        throw Error('Isolated preview storage');
-      })
-    : createStorage();
+  provider === 'playgama'
+    ? createStorage(bridgeSettings)
+    : snacks?.storage
+      ? createStorage(() => snacks.storage)
+      : previewBuild || platformBuild
+        ? createStorage(() => {
+            throw Error('Isolated preview storage');
+          })
+        : createStorage();
 const settings = loadSettings(storage);
 const resolutionPolicy = createAdaptiveResolution();
 renderer.quality = settings.quality;
@@ -129,30 +151,88 @@ let resultShown = false;
 function claimResult() {
   if (resultShown) return false;
   resultShown = true;
+  if (snacks && mode === 'ai') {
+    try {
+      const score = state.score[0];
+      const best = Math.max(score, Number(storage.getItem('hoops-best')) || 0);
+      storage.setItem('hoops-best', String(best));
+      snacks.score.update(score);
+      snacks.game.gameOver();
+    } catch {}
+  }
   return true;
 }
 /** @type {ReturnType<typeof setTimeout>|undefined} */
 let toastTimer;
 const navigation = createNavigation();
-const platform = createCrazyGamesLifecycle(
-  previewBuild || platformBuild ? Reflect.get(window, 'CrazyGames')?.SDK : undefined,
+let arcadePaused = false;
+const platform =
+  arcade || partner
+    ? arcadePlatform(
+        partner ? provider : document.documentElement.dataset.portal || 'local',
+        (value) => {
+          arcadePaused = value;
+          document.body.classList.toggle('arcade-paused', value);
+          clearInput();
+          syncAudio();
+        },
+      )
+    : createCrazyGamesLifecycle(
+        previewBuild || platformBuild ? Reflect.get(window, 'CrazyGames')?.SDK : undefined,
+      );
+const fullLaunch =
+  platformBuild && !!document.querySelector('meta[name="street-hoops-ads"][content="full"]');
+const adShield = document.createElement('dialog');
+adShield.textContent = 'Preparing rematch…';
+adShield.addEventListener('cancel', (e) => e.preventDefault());
+const ads = createRematchAds(
+  () =>
+    snacks?.ad
+      ? {
+          requestAd: (_kind, events) =>
+            snacks.ad.break({
+              type: 'next',
+              name: 'cpu-rematch',
+              beforeAd: events.adStarted,
+              afterAd: events.adFinished,
+              adBreakDone: events.adFinished,
+            }),
+        }
+      : Reflect.get(window, 'CrazyGames')?.SDK?.ad,
+  (blocked, playing) => {
+    if (blocked && !playing) {
+      clearInput();
+      platform.setPlaying(false);
+      document.body.append(adShield);
+      adShield.showModal();
+    }
+    if (!blocked) {
+      adShield.close();
+      adShield.remove();
+    }
+    syncAudio();
+  },
 );
-const platformUser = platformBuild
-  ? createCrazyGamesUser({
-      init: platform.init,
-      getUserModule: () => Reflect.get(window, 'CrazyGames')?.SDK?.user,
-    })
-  : null;
+const platformUser = partner
+  ? createPartnerUser(provider, platform.init)
+  : platformBuild
+    ? createCrazyGamesUser({
+        init: platform.init,
+        getUserModule: () => Reflect.get(window, 'CrazyGames')?.SDK?.user,
+      })
+    : null;
 const platformSession =
   platformUser && platformBackend
-    ? createCrazyGamesSession({ origin: platformBackend, user: platformUser })
+    ? createCrazyGamesSession({ origin: platformBackend, provider, user: platformUser })
     : null;
 const {
   enable: enableAudio,
   play: sound,
   sync: syncAudio,
   dispose: disposeAudio,
-} = createAudioOutput(() => (document.hidden || platform.isMuted() ? 0 : settings.volume));
+} = createAudioOutput(() =>
+  hiddenPage() || ads.playing || platform.isMuted() ? 0 : settings.volume,
+);
 const touchRoot = $('touchControls');
 const browserMobile = isMobileTouchDevice(navigator);
 const touch = createTouchInput({
@@ -216,7 +296,12 @@ let friendPending = null;
 let friendLobby = null;
 const friends = createCrazyGamesFriends({
   init: platform.init,
-  game: () => Reflect.get(window, 'CrazyGames')?.SDK?.game,
+  game: () =>
+    provider === 'gamepix'
+      ? Reflect.get(window, 'GamePix')?.multiplayer
+      : partner
+        ? undefined
+        : Reflect.get(window, 'CrazyGames')?.SDK?.game,
   join: (lobby) => void startFriend({ type: 'friend-join', lobby }),
   instant: () => void startFriend({ type: 'friend-create', teamSize: 1 }),
 });
@@ -413,7 +498,7 @@ function goMenu(keepSearch = false) {
 function input() {
   if (
     !modal.hidden ||
-    document.visibilityState === 'hidden' ||
+    hiddenPage() ||
     !document.hasFocus() ||
     isInterfaceControl(document.activeElement)
   ) {
@@ -432,7 +517,7 @@ const transport = createTransport({
   url: offline
     ? null
     : platformSession
-      ? platformBackend.replace(/^http/, 'ws') + '/ws/crazygames'
+      ? platformBackend.replace(/^http/, 'ws') + '/ws/' + provider
       : `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`,
   token: () => platformSession?.token() || '',
   cookieAuth: () => !platformBuild && identity.profile !== null,
@@ -461,7 +546,10 @@ const identity = createAccount({
   offline,
   platform: platformSession,
   storage,
-  onChange: updateHome,
+  onChange: () => {
+    updateHome();
+    if (provider === 'playgama') publishRanks(identity.profile);
+  },
   onSettings(next) {
     Object.assign(settings, next);
     saveSettings(storage, settings);
@@ -830,6 +918,7 @@ function settingsSaveFailed(error) {
 let pendingBind = null;
 const onlineScreen = createOnlineScreen({
   platform: platformBuild,
+  noInvites: partner && provider !== 'gamepix',
   preview: previewBuild,
   startFriend,
   inviteFriend: (id) => friends.link(id),
@@ -1029,7 +1118,24 @@ const hudScreen = createHudScreen({
     return rankedReward;
   },
   startQuickplay,
-  startLocal,
+  startLocal(practice = false) {
+    if (arcadePaused || ads.blocked) return;
+    if (
+      (!fullLaunch && !snacks?.ad) ||
+      practice ||
+      mode !== 'ai' ||
+      state.phase !== 'over' ||
+      queue.current ||
+      hiddenPage() ||
+      friendLobby ||
+      soloCurrent
+    )
+      return startLocal(practice);
+    const previous = state;
+    ads.request(() => {
+      if (mode === 'ai' && state === previous) startLocal(false);
+    });
+  },
   rematchFriend,
   get friendlyMatch() {
     return !!friendLobby;
@@ -1085,6 +1191,10 @@ $('cancelQueue').onclick = cancelQuickSearch;
 $('queueDetails').onclick = onlineScreen.showSearch;
 void platform.init().then(updateTouch);
 window.addEventListener('keydown', (e) => {
+  if (arcadePaused || ads.blocked) {
+    e.preventDefault();
+    return;
+  }
   if (pendingBind) {
     e.preventDefault();
     if (!isBindingCode(e.code)) {
@@ -1128,11 +1238,12 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.release(e.code));
 window.addEventListener('blur', clearInput);
 document.addEventListener('pointerdown', enableAudio, { capture: true });
-document.addEventListener('visibilitychange', () => {
-  clearInput();
-  syncAudio();
-  if (document.hidden) hideReplay();
-});
+if (portalName !== 'gamesnacks')
+  document.addEventListener('visibilitychange', () => {
+    clearInput();
+    syncAudio();
+    if (document.hidden) hideReplay();
+  });
 window.addEventListener('resize', () => {
   renderer.resize();
   settingsScreen.updateResolutionStatus();
@@ -1179,10 +1290,11 @@ function bindCanvas() {
 
 /** @param {number} now @param {number} raw */
 function advanceFrame(now, raw) {
+  if (arcadePaused || ads.blocked) return;
   syncAudio();
   platform.setPlaying(
     mode !== 'menu' &&
-      !document.hidden &&
+      !hiddenPage() &&
       document.hasFocus() &&
       modal.hidden &&
       !replay.active &&
@@ -1212,7 +1324,7 @@ function advanceFrame(now, raw) {
       lastInputSent = now;
       send(match.inputCommand(replay.active ? blankInput() : input()));
     }
-  } else if (modal.hidden && !replay.active && !document.hidden && document.hasFocus()) {
+  } else if (modal.hidden && !replay.active && !hiddenPage() && document.hasFocus()) {
     diag.dropped += localRuntime.advance(
       state,
       raw,
@@ -1296,7 +1408,7 @@ function measureFrame(rafFps, fps, ms) {
   renderer.adaptiveScale =
     !settings.adaptive || mode === 'menu'
       ? resolutionPolicy.reset()
-      : resolutionPolicy.sample(fps, modal.hidden && document.visibilityState === 'visible');
+      : resolutionPolicy.sample(fps, modal.hidden && !hiddenPage());
   updateDiagnostics();
 }
 const frameLoop = createFrameLoop({
@@ -1350,7 +1462,7 @@ function requireAccount(next) {
     showModal(
       'account',
       previewBuild
-        ? '<h2>ONLINE PROFILE REQUIRED</h2><p>Story and training progression will be restored by your CrazyGames account when the game server is configured. This developer preview has local practice only.</p><button id="freePractice" class="primary">FREE PRACTICE</button>'
+        ? '<h2>ONLINE PROFILE REQUIRED</h2><p>This edition supports local matches and free practice.</p><button id="freePractice" class="primary">FREE PRACTICE</button>'
         : '<h2>ONLINE PROFILE REQUIRED</h2><p>Use the hosted website to save story, training and shared player progression. Offline practice is available without signing in.</p><button id="freePractice" class="primary">FREE PRACTICE</button>',
     );
     $('freePractice').onclick = () => startLocal(true);
@@ -1534,12 +1646,12 @@ window.addEventListener('unhandledrejection', (e) => {
   diag.errors.push(String(e.reason).slice(0, 200));
   diag.errors = diag.errors.slice(-5);
 });
-document.addEventListener('visibilitychange', () => {
-  frameLoop.resetClock();
-  localRuntime.reset();
-  if (document.visibilityState === 'hidden')
-    void identity.flushSettings().catch(settingsSaveFailed);
-});
+if (portalName !== 'gamesnacks')
+  document.addEventListener('visibilitychange', () => {
+    frameLoop.resetClock();
+    localRuntime.reset();
+    if (hiddenPage()) void identity.flushSettings().catch(settingsSaveFailed);
+  });
 
 window.addEventListener('pagehide', (event) => {
   void identity.flushSettings().catch(settingsSaveFailed);
@@ -1588,7 +1700,7 @@ updateDiagnostics();
 if (recoveryToken !== null) accountScreen.openReset(recoveryToken);
 restoreAccount()
   .then(() => {
-    if (platformBuild) void friends.start();
+    if (platformBuild && (!partner || provider === 'gamepix')) void friends.start();
     if (platformUser)
       void platformUser
         .listen(() => {

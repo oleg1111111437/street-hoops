@@ -1,3 +1,4 @@
+import { sculptAthlete } from './athlete-sculpt.js';
 import { getAthleteResource, JOINTS_PER_BATCH } from './athlete-resource.js';
 import { athleteJointMatrices } from './athlete-rig.js';
 import { C, mat } from './geometry.js';
@@ -9,15 +10,29 @@ const vertexShader = `
 attribute vec3 aPosition, aNormal;
 attribute vec2 aUV;
 attribute vec4 aJoints, aWeights;
+uniform vec4 uFabric;
 uniform mat4 uJoint[24], uModel, uVP;
 varying vec3 vNormal, vPosition;
 varying vec2 vUV;
+varying vec3 vRest;
+uniform mediump float uSurface;
+
 void main() {
   mat4 skin = uJoint[int(aJoints.x)] * aWeights.x
             + uJoint[int(aJoints.y)] * aWeights.y
             + uJoint[int(aJoints.z)] * aWeights.z
             + uJoint[int(aJoints.w)] * aWeights.w;
-  vec4 position = uModel * skin * vec4(aPosition, 1.0);
+  vec3 rest=aPosition;
+  vRest=rest;
+  if(uSurface==1.0 || uSurface==2.0){
+    float hem=1.0-smoothstep(.745,1.10,rest.y);
+    float jersey=smoothstep(1.215,1.27,rest.y)*(1.0-smoothstep(1.30,1.46,rest.y));
+    float wave=sin(rest.x*39.0+rest.y*13.0+uFabric.x)+0.4*sin(rest.x*68.0-uFabric.x);
+    float weight=(hem+.46*jersey)*uFabric.y;
+    rest.z+=weight*(wave*.009-uFabric.z*.014);
+    rest.x+=weight*(.005*wave-uFabric.w*.011);
+  }
+  vec4 position = uModel * skin * vec4(rest, 1.0);
   vPosition = position.xyz;
   mat3 basis = mat3(uModel) * mat3(skin);
   vec3 c0 = cross(basis[1], basis[2]);
@@ -37,10 +52,14 @@ function fragmentShader(derivatives) {
 precision mediump float;
 uniform sampler2D uColorMap, uRoughnessMap, uNormalMap;
 uniform vec4 uFactor;
+uniform vec3 uTrim;
 uniform vec3 uTint, uEye, uLight, uSky;
 uniform float uRoughness, uMetallic, uHasRoughness, uHasNormal, uAlphaCutoff;
 varying vec3 vNormal, vPosition;
 varying vec2 vUV;
+varying vec3 vRest;
+uniform mediump float uSurface;
+
 const float PI = 3.14159265359;
 vec3 filmic(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
@@ -50,6 +69,22 @@ void main() {
   float alpha = texel.a * uFactor.a;
   if (alpha < uAlphaCutoff) discard;
   vec3 albedo = pow(max(texel.rgb, vec3(0.001)), vec3(2.2)) * uFactor.rgb * uTint;
+  float side=abs(vRest.x);
+  float nearDetail=1.0-smoothstep(3.0,7.0,length(uEye-vPosition));
+  if(uSurface==1.0 || uSurface==2.0){
+    float stripe=uSurface==1.0 ? side+.095*(1.46-vRest.y) : side+.17*(vRest.y-.76);
+    float band=uSurface==1.0 ? .162 : .211;
+    float piping=1.0-smoothstep(.004,.009,abs(stripe-band));
+    float panel=smoothstep(band+.006,band+.018,stripe);
+    albedo=mix(albedo,albedo*.46,panel);
+    albedo=mix(albedo,uTrim,piping*.86);
+    float weave=sin(vRest.y*640.0)*sin(vRest.x*520.0);
+    albedo*=1.0+.044*nearDetail*weave;
+  }
+  if(uSurface==3.0){
+    float fade=smoothstep(1.79,1.93,vRest.y);
+    albedo*=mix(1.65,.72,fade)+nearDetail*.14*sin(415.0*vRest.x+sin(280.0*vRest.z));
+  }
   vec3 n = normalize(vNormal);
   ${
     derivatives
@@ -100,6 +135,15 @@ void main() {
   float bounce = (1.0 - smoothstep(0.0,1.55,vPosition.y)) * max(-n.y,0.0);
   ambient += albedo * vec3(0.23,0.13,0.07) * bounce;
   ambient *= 0.62 + 0.38*smoothstep(0.0,0.45,vPosition.y);
+  if(uSurface==4.0){
+    float wrap=clamp((dot(n,l)+.35)/1.35,0.,1.);
+    fill+=albedo*vec3(.32,.115,.06)*max(0.,wrap-nl);
+    float sheen=pow(max(dot(n,h),0.),26.)*.055;
+    direct+=uLight*sheen*nl;
+    float socket=1.-smoothstep(.005,.022,abs(vRest.y-1.835));
+    ambient*=1.-.24*socket*smoothstep(.115,.145,vRest.z);
+  }
+  if(uSurface==5.0)direct+=vec3(.75)*pow(max(dot(n,h),0.),80.)*nearDetail;
   vec3 color = pow(filmic(direct + ambient + fill + edge),vec3(1.0 / 2.2));
   float fog = clamp((length(uEye - vPosition) - 18.0) / 67.0, 0.0, 0.76);
   gl_FragColor = vec4(mix(color,uSky,fog),alpha);
@@ -166,6 +210,9 @@ export class AthleteRenderer {
       'uSky',
       'uFactor',
       'uTint',
+      'uTrim',
+      'uSurface',
+      'uFabric',
       'uRoughness',
       'uMetallic',
       'uHasRoughness',
@@ -187,7 +234,7 @@ export class AthleteRenderer {
       const indices = gl.createBuffer();
       if (!vertices || !indices) throw Error('Unable to allocate athlete geometry');
       gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
-      gl.bufferData(gl.ARRAY_BUFFER, batch.vertices, gl.STATIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, sculptAthlete(batch, resource), gl.STATIC_DRAW);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, batch.indices, gl.STATIC_DRAW);
       return {
@@ -270,6 +317,18 @@ export class AthleteRenderer {
     const resource = getAthleteResource();
     for (const player of frame.players) {
       if (!usesBuiltInAthlete(player.palette)) continue;
+      const { vx, vz, gait, dir } = player.motion;
+      const moving = Math.min(1, Math.hypot(vx, vz) / 5);
+      gl.uniform4fv(u.uFabric, [
+        gait * Math.PI * 2 + 0.45 * Math.sin(frame.time * 3),
+        0.12 + 0.78 * moving + 0.24 * player.pose.jump,
+        (vx * Math.sin(dir) + vz * Math.cos(dir)) / 6,
+        (vx * Math.cos(dir) - vz * Math.sin(dir)) / 6,
+      ]);
+      gl.uniform3fv(
+        u.uTrim,
+        C(player.palette.trim).map((/** @type {number} */ c) => c ** 2.2),
+      );
       const matrices = athleteJointMatrices(player, frame.time);
       gl.uniformMatrix4fv(
         u.uModel,
@@ -340,6 +399,20 @@ export class AthleteRenderer {
           tint = C(player.palette.hair).map((/** @type {number} */ value) =>
             Math.max(0.1, value * 4),
           );
+        gl.uniform1f(
+          u.uSurface,
+          name === 'Basketball jersey'
+            ? 1
+            : name === 'Loose shorts fabric'
+              ? 2
+              : name === 'Buzz cut'
+                ? 3
+                : name === 'Skin'
+                  ? 4
+                  : name === 'Eyes'
+                    ? 5
+                    : 0,
+        );
         gl.uniform3fv(u.uTint, tint);
         gl.uniform1f(u.uRoughness, pbr.roughnessFactor ?? 1);
         gl.uniform1f(u.uMetallic, pbr.metallicFactor ?? 0);

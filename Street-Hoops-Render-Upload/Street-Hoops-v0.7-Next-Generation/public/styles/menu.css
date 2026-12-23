@@ -1354,3 +1354,8 @@ header {
 .crazygames-preview #nav button:is([data-nav="player"],[data-nav="store"]),
 .crazygames-preview :is(.home-stat,.court-online) { display: none; }
 .crazygames-preview .mode-strip { grid-template-columns: minmax(0, 1fr); }
+
+/* The standalone portal package has no authenticated server routes. */
+html[data-portal] :is(#homeCareer,.ranked-entry,#quickBtn,#nav [data-nav="online"],#nav [data-nav="story"],#nav [data-nav="training"]) { display:none !important; }
+.arcade-paused::after { content: 'PAUSED'; position: fixed; inset: 0; display: grid; place-items: center; background: #101513cc; color: white; z-index: 9999; font: bold 24px system-ui; }
+html[data-portal="gamesnacks"] :is(label[for="volume"],#volume) { display:none !important; }

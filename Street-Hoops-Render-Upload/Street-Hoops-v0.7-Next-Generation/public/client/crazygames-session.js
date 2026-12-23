@@ -1,9 +1,14 @@
 import { createApi } from './api.js';
 
-/** @param {{origin: string, user: ReturnType<typeof import('./crazygames-user.js').createCrazyGamesUser>}} config */
-export function createCrazyGamesSession({ origin, user }) {
+/** @param {{origin: string, provider?:string, user: ReturnType<typeof import('./crazygames-user.js').createCrazyGamesUser>}} config */
+export function createCrazyGamesSession({ origin, user, provider = 'crazygames' }) {
   let bearer = '';
-  const api = createApi({ offline: false, platformOrigin: origin, platformToken: () => bearer });
+  const api = createApi({
+    offline: false,
+    provider,
+    platformOrigin: origin,
+    platformToken: () => bearer,
+  });
   const guest = () => ({
     profile: null,
     account: null,

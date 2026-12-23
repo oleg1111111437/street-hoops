@@ -1,3 +1,4 @@
+import { saveKey } from './playgama.js';
 /** @typedef {{isUserAccountAvailable: boolean,
  * getUser: () => Promise<object|null>,
  * getUserToken: (options: {signingKeyType: 'IN_GAME_AUTH'}) => Promise<string>,
@@ -62,6 +63,84 @@ export function createCrazyGamesUser({ init, getUserModule }) {
       if (listening && listener) listening.removeAuthListener(listener);
       listening = undefined;
       listener = undefined;
+    },
+  };
+}
+
+/** Only return provider credentials. Never use a browser-supplied player ID.
+ * @param {string} provider @param {()=>Promise<void>} init */
+export function createPartnerUser(provider, init) {
+  const play = provider === 'playgama';
+  const push = provider === 'gamepush';
+  const pix = provider === 'gamepix';
+  const sdk = () =>
+    Reflect.get(window, play ? 'bridge' : push ? 'streetGP' : pix ? 'GamePix' : 'PokiSDK');
+  let disposed = false;
+  /** @type {(()=>void)|undefined} */
+  let unsubscribe;
+  return {
+    async token() {
+      await init();
+      if (disposed || !sdk()) return null;
+      if (play) return saveKey();
+      if (push) return sdk().player.isLoggedIn ? sdk().player.authToken : null;
+      if (!pix) return (await sdk().getToken()) || null;
+      const result = await sdk().user.getUser();
+      return result?.success ? result.token : null;
+    },
+    async prompt() {
+      if (disposed || !sdk()) return false;
+      if (play) return !!(await saveKey());
+      if (push) {
+        await sdk().player.login();
+        await sdk().player.load();
+        return !!sdk().player.isLoggedIn;
+      }
+      if (pix) return (await sdk().user.requestLogin())?.success === true;
+      await sdk().login();
+      return !!(await sdk().getUser());
+    },
+    /** @param {()=>void} changed */
+    async listen(changed) {
+      await init();
+      if (push && !disposed && sdk() && !unsubscribe) {
+        const player = sdk().player;
+        let current = player.isLoggedIn ? player.id : null;
+        const check = () => {
+          const next = player.isLoggedIn ? player.id : null;
+          if (!disposed && next !== current) {
+            current = next;
+            changed();
+          }
+        };
+        const exit = () => {
+          if (current !== null && !disposed) {
+            current = null;
+            changed();
+          }
+        };
+        player.on('load', check);
+        player.on('sync', check);
+        player.on('logout', exit);
+        unsubscribe = () => {
+          player.off('load', check);
+          player.off('sync', check);
+          player.off('logout', exit);
+        };
+        return true;
+      }
+      if (!pix || disposed || unsubscribe || !sdk()?.events) return false;
+      const events = sdk().events;
+      const listener = () => {
+        if (!disposed) changed();
+      };
+      const off = events.on('authChanged', listener);
+      unsubscribe = typeof off === 'function' ? off : () => events.off?.('authChanged', listener);
+      return true;
+    },
+    dispose() {
+      disposed = true;
+      unsubscribe?.();
     },
   };
 }

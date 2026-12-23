@@ -84,14 +84,18 @@ export function createOnlineScreen(ctx) {
     }
     ctx.showModal(
       'online',
-      `<div class="eyebrow">MULTIPLAYER / COMPETITIVE</div><h2>RANKED ARENA.</h2><p>${ctx.account ? esc(ctx.account.displayName || ctx.account.name) + ' · ' + ctx.account.ovr + ' OVR · ' + ctx.account.hc + ' HC' : 'Sign in once to compete and save your progress.'}</p><div class="career-grid two"><article class="career-feature"><span class="career-overline">SOLO DUEL</span><h3>RANKED 1V1</h3><p>${ctx.account ? esc(ctx.account.division) + ' · ' + ctx.account.rp + ' RP' : 'Placement matches'}</p><button class="primary" id="rankedQueue">PLAY 1V1</button></article><article class="career-feature"><span class="career-overline">TEAM BATTLE</span><h3>RANKED 2V2</h3><p>${ctx.account ? esc(ctx.account.team.division) + ' · ' + ctx.account.team.rp + ' RP' : 'Independent team rank'}</p><label>OPTIONAL TEAMMATE USERNAME<input id="teammateName" maxlength="24" placeholder="Leave empty for solo queue" value="${esc(ctx.preferredPartner)}"></label><button class="primary" id="rankedTeam">PLAY 2V2</button><button class="ghost" id="teamInvite">COPY TEAM INVITE LINK</button></article></div><p class="note">Only real players. Automatic teammate assignment in 2v2. B pass · N bounce pass · M lob · Y screen.</p>${ctx.platform ? `<div class="career-grid two"><button id="friendOne" class="ghost">FRIENDS 1V1</button><button id="friendTwo" class="ghost">FRIENDS 2V2</button></div><p class="note">Private friend matches do not award RP or coins.</p>` : ''}<button class="ghost" id="onlineAccount">${ctx.account ? 'ACCOUNT' : 'SIGN IN / CREATE ACCOUNT'}</button><button class="ghost" id="leaderBtn">1V1 LEADERBOARD</button><button class="ghost" id="teamLeaderBtn">2V2 LEADERBOARD</button><button class="ghost" id="historyBtn">HISTORY</button>`,
+      `<div class="eyebrow">MULTIPLAYER / COMPETITIVE</div><h2>RANKED ARENA.</h2><p>${ctx.account ? esc(ctx.account.displayName || ctx.account.name) + ' · ' + ctx.account.ovr + ' OVR · ' + ctx.account.hc + ' HC' : 'Sign in once to compete and save your progress.'}</p><div class="career-grid two"><article class="career-feature"><span class="career-overline">SOLO DUEL</span><h3>RANKED 1V1</h3><p>${ctx.account ? esc(ctx.account.division) + ' · ' + ctx.account.rp + ' RP' : 'Placement matches'}</p><button class="primary" id="rankedQueue">PLAY 1V1</button></article><article class="career-feature"><span class="career-overline">TEAM BATTLE</span><h3>RANKED 2V2</h3><p>${ctx.account ? esc(ctx.account.team.division) + ' · ' + ctx.account.team.rp + ' RP' : 'Independent team rank'}</p><label>OPTIONAL TEAMMATE USERNAME<input id="teammateName" maxlength="24" placeholder="Leave empty for solo queue" value="${esc(ctx.preferredPartner)}"></label><button class="primary" id="rankedTeam">PLAY 2V2</button><button class="ghost" id="teamInvite">COPY TEAM INVITE LINK</button></article></div><p class="note">Only real players. Automatic teammate assignment in 2v2. B pass · N bounce pass · M lob · Y screen.</p>${ctx.platform && !ctx.noInvites ? `<div class="career-grid two"><button id="friendOne" class="ghost">FRIENDS 1V1</button><button id="friendTwo" class="ghost">FRIENDS 2V2</button></div><p class="note">Private friend matches do not award RP or coins.</p>` : ''}<button class="ghost" id="onlineAccount">${ctx.account ? 'ACCOUNT' : 'SIGN IN / CREATE ACCOUNT'}</button><button class="ghost" id="leaderBtn">1V1 LEADERBOARD</button><button class="ghost" id="teamLeaderBtn">2V2 LEADERBOARD</button><button class="ghost" id="historyBtn">HISTORY</button>`,
     );
     if (ctx.platform) {
       ctx.$('teammateName').closest('label')?.setAttribute('hidden', '');
       ctx.$('teamInvite').hidden = true;
       ctx.preferredPartner = '';
-      ctx.$('friendOne').onclick = () => ctx.startFriend?.({ type: 'friend-create', teamSize: 1 });
-      ctx.$('friendTwo').onclick = () => ctx.startFriend?.({ type: 'friend-create', teamSize: 2 });
+      if (!ctx.noInvites)
+        ctx.$('friendOne').onclick = () =>
+          ctx.startFriend?.({ type: 'friend-create', teamSize: 1 });
+      if (!ctx.noInvites)
+        ctx.$('friendTwo').onclick = () =>
+          ctx.startFriend?.({ type: 'friend-create', teamSize: 2 });
     }
     ctx.$('rankedQueue').onclick = () => ctx.startQuickplay(1);
     ctx.$('rankedTeam').onclick = () => {

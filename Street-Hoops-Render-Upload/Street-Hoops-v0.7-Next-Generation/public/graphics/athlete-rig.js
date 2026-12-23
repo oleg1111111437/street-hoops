@@ -300,6 +300,24 @@ export function athleteJointMatrices(player, time) {
     }
   };
   rotateBranch('Spine', torsoTilt);
+  // A separate rib-cage rotation keeps the pelvis anchored during cuts.
+  const m = player.motion;
+  const speed = Math.hypot(m.vx, m.vz);
+  const drive = Math.min(1, speed / 5);
+  const swing = Math.sin(m.gait * Math.PI * 2);
+  const quiet = (1 - drive) * (1 - Math.min(1, player.pose.jump * 3));
+  const inhale = Math.sin(time * 2.35 + player.id * 1.6) * quiet;
+  const lateral = (Math.cos(m.dir) * m.vx - Math.sin(m.dir) * m.vz) / Math.max(1, speed);
+  const carry = m.charging ? 0.25 : player.hasBall ? 0.62 : 1;
+  const twist = drive * carry * (0.104 * swing - 0.085 * lateral);
+  const dip = 0.019 * inhale + drive * 0.025 * Math.cos(m.gait * Math.PI * 4);
+  rotateBranch(
+    'Spine2',
+    quaternionMultiply(
+      [0, Math.sin(twist / 2), 0, Math.cos(twist / 2)],
+      [Math.sin(dip / 2), 0, 0, Math.cos(dip / 2)],
+    ),
+  );
   // The athlete keeps looking towards play instead of nodding with every cut.
   rotateBranch(
     'Neck',
@@ -314,7 +332,10 @@ export function athleteJointMatrices(player, time) {
     [0, Math.sin(headYaw / 2), 0, Math.cos(headYaw / 2)],
     [Math.sin(headPitch / 2), 0, 0, Math.cos(headPitch / 2)],
   );
-  rotateBranch('Head', gaze);
+  rotateBranch(
+    'Head',
+    quaternionMultiply([0, -Math.sin(twist * 0.36), 0, Math.cos(twist * 0.36)], gaze),
+  );
   /** @param {string} name */
   const currentPoint = (name) => positionOf(world[id(name)]);
   /** @param {string} name @param {string} child @param {number[]} start @param {number[]} end */
