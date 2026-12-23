@@ -65,3 +65,44 @@ export function createCrazyGamesUser({ init, getUserModule }) {
     },
   };
 }
+
+/** Only return provider credentials. Never use a browser-supplied player ID.
+ * @param {string} provider @param {()=>Promise<void>} init */
+export function createPartnerUser(provider, init) {
+  const pix = provider === 'gamepix';
+  const sdk = () => Reflect.get(window, pix ? 'GamePix' : 'PokiSDK');
+  let disposed = false;
+  /** @type {(()=>void)|undefined} */
+  let unsubscribe;
+  return {
+    async token() {
+      await init();
+      if (disposed || !sdk()) return null;
+      if (!pix) return (await sdk().getToken()) || null;
+      const result = await sdk().user.getUser();
+      return result?.success ? result.token : null;
+    },
+    async prompt() {
+      if (disposed || !sdk()) return false;
+      if (pix) return (await sdk().user.requestLogin())?.success === true;
+      await sdk().login();
+      return !!(await sdk().getUser());
+    },
+    /** @param {()=>void} changed */
+    async listen(changed) {
+      await init();
+      if (!pix || disposed || unsubscribe || !sdk()?.events) return false;
+      const events = sdk().events;
+      const listener = () => {
+        if (!disposed) changed();
+      };
+      const off = events.on('authChanged', listener);
+      unsubscribe = typeof off === 'function' ? off : () => events.off?.('authChanged', listener);
+      return true;
+    },
+    dispose() {
+      disposed = true;
+      unsubscribe?.();
+    },
+  };
+}

@@ -48,7 +48,7 @@ export function readSourceIdentity(root, env = process.env) {
   });
 }
 
-/** @param {{target: 'web'|'offline'|'arcade'|'crazygames-preview'|'crazygames-online', version: string, html: string, css: string, script: string,
+/** @param {{target: 'web'|'offline'|'arcade'|'portal-online'|'crazygames-preview'|'crazygames-online', version: string, html: string, css: string, script: string,
  * source: ReturnType<typeof resolveSourceIdentity>}} input */
 export function createBuildIdentity({ target, version, html, css, script, source }) {
   // Hash the compiled payload before inserting its identity, avoiding a self-hash loop.

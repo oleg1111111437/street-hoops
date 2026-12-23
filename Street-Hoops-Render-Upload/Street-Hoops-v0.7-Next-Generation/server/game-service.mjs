@@ -9,7 +9,7 @@ import { CURRENT_PROTOCOL, LEGACY_PROTOCOL, wireErrors } from '../public/shared/
 import { matchEventForWire } from './state-snapshot.mjs';
 import { planSolo } from './solo-service.mjs';
 import { createMatchOutcomes } from './match-outcomes.mjs';
-import { isCrazyGamesAccount } from './accounts/crazygames-profile.mjs';
+import { portalAccount } from './accounts/crazygames-profile.mjs';
 import { matchQueuedPlayers } from './matchmaking-service.mjs';
 
 /** @typedef {ReturnType<typeof import('./account-services.mjs').createAccountServices>} AccountServices */
@@ -28,7 +28,7 @@ export function createGameService({ auth, economy }) {
    * @property {string} account
    * @property {string|null} authToken
    * @property {string} cookieToken
-   * @property {boolean} platform
+   * @property {boolean|'poki'|'gamepix'} platform
    * @property {number} authExpires
    * @property {number} operationVersion
    * @property {MatchSession|null} room
@@ -130,6 +130,7 @@ export function createGameService({ auth, economy }) {
   /**
    * @param {(event: unknown, shared?: boolean) => void} transmit
    * @param {() => boolean} [available]
+   * @param {boolean|'poki'|'gamepix'} [platform]
    * @param {string} [cookieToken]
    * @returns {Peer}
    */
@@ -609,7 +610,8 @@ export function createGameService({ auth, economy }) {
     }
     if (
       !session ||
-      (p.platform && !isCrazyGamesAccount(session.name)) ||
+      (p.platform &&
+        !portalAccount(session.name, p.platform === true ? 'crazygames' : p.platform)) ||
       pending.revoked.has(session.name) ||
       session.expires <= Date.now()
     ) {
@@ -774,8 +776,7 @@ export function createGameService({ auth, economy }) {
           : '';
     if (
       partner &&
-      ((!/^[a-z0-9_]{3,24}$/.test(partner) && !isCrazyGamesAccount(partner)) ||
-        partner === p.account)
+      ((!/^[a-z0-9_]{3,24}$/.test(partner) && !portalAccount(partner)) || partner === p.account)
     ) {
       error(p, 'Enter a different valid teammate username.');
       return;
@@ -880,13 +881,14 @@ export function createGameService({ auth, economy }) {
     const current = operation(p);
     if (
       !p.platform ||
+      p.platform === 'poki' ||
       !p.account ||
-      !isCrazyGamesAccount(p.account) ||
+      !portalAccount(p.account, p.platform === true ? 'crazygames' : p.platform) ||
       (await auth.accountFor(p.authToken)) !== p.account ||
       !current() ||
       p.authExpires <= Date.now()
     ) {
-      if (current()) error(p, 'Sign in with CrazyGames to join a friend match.');
+      if (current()) error(p, 'Sign in to join a friend match.');
       return;
     }
     const existing = friendByPeer.get(p);
@@ -933,7 +935,12 @@ export function createGameService({ auth, economy }) {
       lobby = { id: token(), size: m.teamSize, members: [], playing: false };
       friends.set(lobby.id, lobby);
     }
-    if (!lobby || lobby.playing || lobby.members.length >= lobby.size * TEAM_COUNT) {
+    if (
+      !lobby ||
+      lobby.members.some((member) => member.peer.platform !== p.platform) ||
+      lobby.playing ||
+      lobby.members.length >= lobby.size * TEAM_COUNT
+    ) {
       error(p, 'Friend room is unavailable or full.');
       return;
     }

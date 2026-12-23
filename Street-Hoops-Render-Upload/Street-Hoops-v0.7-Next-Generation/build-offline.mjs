@@ -12,6 +12,7 @@ const { version } = metadata;
 
 const mode = process.argv[2] ?? 'offline';
 if (
+  mode !== 'portal-online' &&
   mode !== 'arcade' &&
   mode !== 'web' &&
   mode !== 'offline' &&
@@ -22,7 +23,8 @@ if (
 
 const root = new URL('./', import.meta.url);
 const source = new URL('public/', root);
-const arcade = mode === 'arcade';
+const partner = mode === 'portal-online';
+const arcade = mode === 'arcade' || partner;
 const channels = new Map([
   ['local', ''],
   ['gamesnacks', ''],
@@ -32,16 +34,24 @@ const channels = new Map([
   ['yandex', '/sdk.js'],
 ]);
 const channel = arcade ? process.argv[3] || 'local' : 'local';
+if (partner && !['poki', 'gamepix'].includes(channel)) throw Error('Unsupported online provider');
 if (!channels.has(channel)) throw Error('Unknown arcade channel');
 const output = new URL(`dist/${mode}/${arcade ? channel + '/' : ''}`, root);
 const preview = mode === 'crazygames-preview';
 const platform = mode === 'crazygames-online';
 let backend = '';
-if (platform) {
-  const url = new URL(process.env.CRAZYGAMES_BACKEND_ORIGIN || '');
+if (platform || partner) {
+  const selected = partner
+    ? process.env.PORTAL_BACKEND_ORIGIN
+    : process.env.CRAZYGAMES_BACKEND_ORIGIN;
+  const url = new URL(selected || '');
   const local = url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname);
-  if (url.origin !== process.env.CRAZYGAMES_BACKEND_ORIGIN || (!local && url.protocol !== 'https:'))
-    throw Error('Set CRAZYGAMES_BACKEND_ORIGIN to an exact HTTPS origin.');
+  if (url.origin !== selected || (!local && url.protocol !== 'https:'))
+    throw Error(
+      partner
+        ? 'Set PORTAL_BACKEND_ORIGIN to an exact HTTPS origin.'
+        : 'Set CRAZYGAMES_BACKEND_ORIGIN to an exact HTTPS origin.',
+    );
   backend = url.origin;
 }
 const web = mode !== 'offline';
@@ -113,9 +123,17 @@ await import('./game.js');
     : html;
 const entry = arcade
   ? inline(template, '</head>', tags + '</head>')
-      .replace('<html lang="en">', `<html lang="en" data-portal="${channel}">`)
+      .replace(
+        '<html lang="en">',
+        `<html lang="en" ${partner ? 'data-provider' : 'data-portal'}="${channel}">`,
+      )
       .replace('Platform test build · local matches only', 'Arcade · 1v1 and free practice')
-      .replace('story, ranked basketball, and free practice', '1v1 basketball and free practice')
+      .replace(
+        'story, ranked basketball, and free practice',
+        partner
+          ? 'story, ranked basketball, and free practice'
+          : '1v1 basketball and free practice',
+      )
   : preview || platform
     ? inline(
         html,
@@ -126,7 +144,7 @@ const entry = arcade
 const versioned = inline(
   entry,
   '</head>',
-  `<meta name="street-hoops-version" content="${version}">${platform && process.env.CRAZYGAMES_FULL_LAUNCH === '1' ? '<meta name="street-hoops-ads" content="full">' : ''}${platform ? `<meta name="street-hoops-platform-backend" content="${backend}">` : ''}</head>`,
+  `<meta name="street-hoops-version" content="${version}">${platform && process.env.CRAZYGAMES_FULL_LAUNCH === '1' ? '<meta name="street-hoops-ads" content="full">' : ''}${platform || partner ? `<meta name="street-hoops-platform-backend" content="${backend}">` : ''}</head>`,
 );
 const identity = createBuildIdentity({
   target: mode,
