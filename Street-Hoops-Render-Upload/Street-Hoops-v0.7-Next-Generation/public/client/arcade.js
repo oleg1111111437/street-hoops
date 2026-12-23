@@ -11,15 +11,17 @@ export function arcadePlatform(name, onPause) {
     disposed = false;
   const api = Reflect.get(
     window,
-    name === 'gamesnacks'
-      ? 'GameSnacks'
-      : name === 'playgama'
-        ? 'bridge'
-        : name === 'poki'
-          ? 'PokiSDK'
-          : name === 'gamepix'
-            ? 'GamePix'
-            : 'YaGames',
+    name === 'gamepush'
+      ? 'streetGP'
+      : name === 'gamesnacks'
+        ? 'GameSnacks'
+        : name === 'playgama'
+          ? 'bridge'
+          : name === 'poki'
+            ? 'PokiSDK'
+            : name === 'gamepix'
+              ? 'GamePix'
+              : 'YaGames',
   );
   /** @type {(()=>void)|undefined} */
   let begin;
@@ -48,7 +50,17 @@ export function arcadePlatform(name, onPause) {
   async function init() {
     if (!api) return;
     try {
-      if (name === 'gamesnacks') {
+      if (name === 'gamepush') {
+        await api.player.ready;
+        if (disposed) return;
+        api.game?.on?.('pause', freeze);
+        api.game?.on?.('resume', resume);
+        off.push(
+          () => api.game?.off?.('pause', freeze),
+          () => api.game?.off?.('resume', resume),
+        );
+        api.game?.ready?.();
+      } else if (name === 'gamesnacks') {
         api.game.onPause(freeze);
         api.game.onResume(resume);
         quiet = !api.audio.isEnabled();

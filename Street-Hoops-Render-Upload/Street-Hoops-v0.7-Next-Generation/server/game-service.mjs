@@ -28,7 +28,7 @@ export function createGameService({ auth, economy }) {
    * @property {string} account
    * @property {string|null} authToken
    * @property {string} cookieToken
-   * @property {boolean|'poki'|'gamepix'} platform
+   * @property {boolean|'poki'|'gamepix'|'gamepush'} platform
    * @property {number} authExpires
    * @property {number} operationVersion
    * @property {MatchSession|null} room
@@ -130,7 +130,7 @@ export function createGameService({ auth, economy }) {
   /**
    * @param {(event: unknown, shared?: boolean) => void} transmit
    * @param {() => boolean} [available]
-   * @param {boolean|'poki'|'gamepix'} [platform]
+   * @param {boolean|'poki'|'gamepix'|'gamepush'} [platform]
    * @param {string} [cookieToken]
    * @returns {Peer}
    */
@@ -882,6 +882,7 @@ export function createGameService({ auth, economy }) {
     if (
       !p.platform ||
       p.platform === 'poki' ||
+      p.platform === 'gamepush' ||
       !p.account ||
       !portalAccount(p.account, p.platform === true ? 'crazygames' : p.platform) ||
       (await auth.accountFor(p.authToken)) !== p.account ||

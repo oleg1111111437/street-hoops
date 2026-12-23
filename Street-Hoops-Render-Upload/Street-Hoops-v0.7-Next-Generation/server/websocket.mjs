@@ -29,6 +29,7 @@ export function createWebSocketTransport(
     pingEveryMs = 30000,
     pongTimeoutMs = 90000,
     publicOrigin = '',
+    gamepushOrigin = '',
     gamepixOrigin = '',
     pokiOrigin = '',
     crazyGamesOrigin = '',
@@ -79,13 +80,21 @@ export function createWebSocketTransport(
    */
   function upgrade(req, stream, head) {
     const platform =
-      req.url === '/ws/gamepix'
-        ? 'gamepix'
-        : req.url === '/ws/poki'
-          ? 'poki'
-          : req.url === '/ws/crazygames';
+      req.url === '/ws/gamepush'
+        ? 'gamepush'
+        : req.url === '/ws/gamepix'
+          ? 'gamepix'
+          : req.url === '/ws/poki'
+            ? 'poki'
+            : req.url === '/ws/crazygames';
     const portalOrigin =
-      platform === 'gamepix' ? gamepixOrigin : platform === 'poki' ? pokiOrigin : crazyGamesOrigin;
+      platform === 'gamepush'
+        ? gamepushOrigin
+        : platform === 'gamepix'
+          ? gamepixOrigin
+          : platform === 'poki'
+            ? pokiOrigin
+            : crazyGamesOrigin;
     const cookieToken = platform ? '' : readSessionCookie(req.headers.cookie);
     if (
       closing ||

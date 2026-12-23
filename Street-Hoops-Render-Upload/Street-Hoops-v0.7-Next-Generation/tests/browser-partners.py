@@ -13,9 +13,9 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 team = sys.argv[2:] == ["team"]
 provider = sys.argv[1]
-assert provider in ('gamepix', 'poki')
-SDK = 'https://integration.gamepix.com/sdk/v3/gamepix.sdk.js' if provider=='gamepix' else 'https://game-cdn.poki.com/scripts/v2/poki-sdk.js'
-prefix = 'gp.' if provider=='gamepix' else 'pk.'
+assert provider in ('gamepix', 'poki','gamepush')
+SDK = 'https://gamepush.com/sdk/game-score.js*' if provider=='gamepush' else 'https://integration.gamepix.com/sdk/v3/gamepix.sdk.js' if provider=='gamepix' else 'https://game-cdn.poki.com/scripts/v2/poki-sdk.js'
+prefix = 'gs.' if provider=='gamepush' else 'gp.' if provider=='gamepix' else 'pk.'
 def port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -25,6 +25,7 @@ def port():
 def stub(token):
     return """
     const token=%s;
+    setTimeout(()=>window.onGPInit?.({player:{id:123,isLoggedIn:!!token,authToken:token,ready:Promise.resolve(),on(){},off(){}}}),300);
     window.GamePix={
        user:{getUser:async()=>({success:!!token,token})},
        lifecycle:{loading(){},loaded:async()=>{},gameStart(){}},
@@ -46,7 +47,7 @@ def sdk_handler(token):
 def main():
     backend, frontend = port(), port()
     env = dict(os.environ, TEST_BACKEND_PORT=str(backend), TEST_CLIENT_PORT=str(frontend),
-               TEST_PROVIDER=provider, PORTAL_BACKEND_ORIGIN=f"http://127.0.0.1:{backend}")
+               TEST_PROVIDER=provider, GAMEPUSH_PROJECT_ID='123', GAMEPUSH_PUBLIC_TOKEN='test-only', PORTAL_BACKEND_ORIGIN=f"http://127.0.0.1:{backend}")
     subprocess.run(["node","build-offline.mjs","portal-online",provider], cwd=ROOT, env=env, check=True)
     server = subprocess.Popen(["node", "tests/fixtures/partners-local-server.mjs"],
                               cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True)
@@ -71,7 +72,7 @@ def main():
                 page.wait_for_function("window.streetHoops?.frames()>2")
                 if token:
                     try:
-                        page.wait_for_function("streetHoops.profile()?.name?.startsWith('%s')" % prefix, timeout=10000)
+                        page.wait_for_function("window.streetHoops?.profile()?.name?.startsWith('%s')" % prefix, timeout=10000)
                     except Exception:
                         print("DIAG", page.evaluate("({target:streetHoops.diagnostics().clientBuild.target, toast:document.querySelector('#toast')?.textContent, sdk:!!window.CrazyGames, profile:!!streetHoops.profile()})"),errors,flush=True)
                         raise
@@ -91,7 +92,7 @@ def main():
             if team:
                 pages[0].wait_for_function("streetHoops.profile().team.history.length===1",timeout=40000)
                 pages[0].reload()
-                pages[0].wait_for_function("streetHoops.profile()?.team.history.length===1")
+                pages[0].wait_for_function("window.streetHoops?.profile()?.team.history.length===1")
                 assert not errors,errors
                 print("PASS", provider, "Ranked 2v2 and team history reload")
                 browser.close()
@@ -99,7 +100,7 @@ def main():
             pages[0].wait_for_function("streetHoops.profile().history.length===1",timeout=40000)
             saved=pages[0].evaluate("streetHoops.profile()")
             pages[0].reload()
-            pages[0].wait_for_function("streetHoops.profile()?.history.length===1")
+            pages[0].wait_for_function("window.streetHoops?.profile()?.history.length===1")
             assert pages[0].evaluate("streetHoops.profile().name")==saved["name"]
             assert pages[0].evaluate("streetHoops.profile().history")==saved["history"]
             page=pages[0]
@@ -109,7 +110,7 @@ def main():
             page.wait_for_function("streetHoops.mode()==='online' && streetHoops.profile().progress.choices[0]==='challenge'",timeout=40000)
             page.locator('#exitBtn').click()
             page.reload()
-            page.wait_for_function("streetHoops.profile()?.progress.choices[0]==='challenge'")
+            page.wait_for_function("window.streetHoops?.profile()?.progress.choices[0]==='challenge'")
             assert not errors,errors
             print('PASS',provider,'guest CPU, authenticated Ranked 1v1, match history reload and Story chapter start + choice reload')
             browser.close()

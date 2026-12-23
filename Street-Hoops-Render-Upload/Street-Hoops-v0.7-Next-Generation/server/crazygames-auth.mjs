@@ -37,7 +37,7 @@ export function createCrazyGamesVerifier(
   };
 }
 
-/** @param {'gamepix'|'poki'} provider @param {unknown} id */
+/** @param {'gamepix'|'poki'|'gamepush'} provider @param {unknown} id */
 function externalPlayer(provider, id) {
   if (typeof id !== 'string' || !id || id.length > 192 || /[\u0000-\u001f]/u.test(id))
     throw Error('Invalid player');
@@ -88,6 +88,26 @@ export function pokiVerifier(key, request = fetch) {
       return externalPlayer('poki', (await response.json()).user_id);
     } catch {
       throw new AccountError('Poki sign-in could not be verified.', 401);
+    }
+  };
+}
+
+/** @param {string} secret */
+export function gamePushVerifier(secret) {
+  if (!secret.trim()) throw Error('Set GAMEPUSH_SECRET_KEY');
+  const key = new TextEncoder().encode(secret);
+  /** @param {unknown} token */
+  return async (token) => {
+    try {
+      if (typeof token !== 'string' || token.length > 10000) throw Error();
+      const { payload } = await jwtVerify(token, key, {
+        algorithms: ['HS256'],
+        requiredClaims: ['sub', 'exp'],
+      });
+      const id = payload.sub;
+      return externalPlayer('gamepush', Number.isSafeInteger(id) ? String(id) : id);
+    } catch {
+      throw new AccountError('GamePush sign-in could not be verified.', 401);
     }
   };
 }

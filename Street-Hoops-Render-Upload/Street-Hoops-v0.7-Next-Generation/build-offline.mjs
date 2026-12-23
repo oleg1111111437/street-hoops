@@ -34,7 +34,22 @@ const channels = new Map([
   ['yandex', '/sdk.js'],
 ]);
 const channel = arcade ? process.argv[3] || 'local' : 'local';
-if (partner && !['poki', 'gamepix'].includes(channel)) throw Error('Unsupported online provider');
+if (partner && channel === 'gamepush') {
+  const id = process.env.GAMEPUSH_PROJECT_ID || '',
+    pub = process.env.GAMEPUSH_PUBLIC_TOKEN || '';
+  if (!/^[0-9]{1,16}$/.test(id) || !/^[-_a-zA-Z0-9]{8,160}$/.test(pub))
+    throw Error('Missing GamePush project ID or public token');
+  channels.set(
+    channel,
+    'https://gamepush.com/sdk/game-score.js?projectId=' +
+      id +
+      '&publicToken=' +
+      pub +
+      '&callback=onGPInit',
+  );
+}
+if (partner && !['poki', 'gamepix', 'gamepush'].includes(channel))
+  throw Error('Unsupported online provider');
 if (!channels.has(channel)) throw Error('Unknown arcade channel');
 const output = new URL(`dist/${mode}/${arcade ? channel + '/' : ''}`, root);
 const preview = mode === 'crazygames-preview';
@@ -103,15 +118,27 @@ const script = main.text;
 const extras = result.outputFiles.filter((f) => f !== main && !f.path.endsWith('/athlete.js'));
 const sdk = channels.get(channel);
 const tags =
+  (channel === 'gamepush'
+    ? '<script>window.streetGPReady=new Promise(done=>{window.onGPInit=async gp=>{await gp.player.ready;window.streetGP=gp;done()}})</script>'
+    : '') +
   (channel === 'gamepix' ? '<' + 'script>window.GamePixConfig={lifecycle:"manual"}</script>' : '') +
   (sdk ? `<script src="${sdk}"></script>` : '');
 
 const template =
-  channel === 'playgama'
+  channel === 'gamepush'
     ? inline(
         html,
         '<script type="module" src="game.js"></script>',
         `<script type="module">
+await Promise.race([window.streetGPReady,new Promise(resolve=>setTimeout(resolve,8000))]);
+await import('./game.js');
+</script>`,
+      )
+    : channel === 'playgama'
+      ? inline(
+          html,
+          '<script type="module" src="game.js"></script>',
+          `<script type="module">
 try {
  await Promise.race([window.bridge.initialize(),new Promise((_,reject)=>setTimeout(reject,8000))]);
  window.bridge.setGameLoadingProgress(0);
@@ -119,8 +146,8 @@ try {
 } catch {}
 await import('./game.js');
 </script>`,
-      )
-    : html;
+        )
+      : html;
 const entry = arcade
   ? inline(template, '</head>', tags + '</head>')
       .replace(

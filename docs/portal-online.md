@@ -1,6 +1,6 @@
-# GamePix and Poki online QA
+# GamePix, Poki and GamePush online QA
 
-Base review/arcade-portals a045c54a507a8f28461de78e653adde78371de23. These two targets include server-backed Ranked and Story. Keep arcade targets separate. An uploaded ZIP alone cannot activate the server.
+Base review/arcade-portals a045c54a507a8f28461de78e653adde78371de23. The GamePix and Poki targets include server-backed Ranked and Story. Keep arcade targets separate. An uploaded ZIP alone cannot activate the server.
 
 From the game directory with locked dependencies, Node 22, Python Playwright and CHROMIUM_PATH set:
 
@@ -25,3 +25,7 @@ Local Chromium with Canvas fallback passed guest CPU, 1v1 and 2v2 queue and sett
 - Keep index.html, style.css, game.js and model.js at the ZIP root. Use only the corresponding dist/portal-online subdirectory. Do not send server code, keys, portal tokens or QA URLs to publishers.
 - Before submission verify real platform login, signed-out CPU, correct origin, rejected foreign session, two and four real clients, completed matches and reconnect, stable RP and chapter progress after restart. Check desktop, mobile, audio pause and commercial requirements on each portal. Confirm the production release separately.
 - Disable a provider by removing both settings together and restarting the server. Retain profiles. Account keys are scoped to each provider with no migration or linking to web passwords.
+
+## GamePush
+
+Third target for projects using GamePush, based on https://docs.gamepush.com/tutorials/game-with-own-backend/. Configure GAMEPUSH_CLIENT_ORIGIN and GAMEPUSH_SECRET_KEY on the server. Use the project-specific signing secret only on the server. At build time provide only GAMEPUSH_PROJECT_ID and GAMEPUSH_PUBLIC_TOKEN alongside PORTAL_BACKEND_ORIGIN. Run the same command with gamepush as provider. Use the two browser test commands above with gamepush for local tests, which generate their own test credentials and simulate a delayed SDK. The GamePush client requires an authenticated platform player for server play and has no private invitation UI. Validate real SDK loading, account switching and logout with an approved project before use.

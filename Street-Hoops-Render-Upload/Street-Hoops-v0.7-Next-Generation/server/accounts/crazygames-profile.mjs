@@ -14,6 +14,7 @@ export function crazyGamesIdentity(userId, provider = 'crazygames') {
 
 /** @param {string} provider */
 function portalPrefix(provider) {
+  if (provider === 'gamepush') return 'gs.';
   if (provider === 'gamepix') return 'gp.';
   if (provider === 'poki') return 'pk.';
   if (provider === 'crazygames') return 'cg.';
@@ -23,7 +24,7 @@ function portalPrefix(provider) {
 export function portalAccount(name, provider) {
   return (
     typeof name === 'string' &&
-    /^(cg|gp|pk)\.[a-f0-9]{20}$/.test(name) &&
+    /^(cg|gp|pk|gs)\.[a-f0-9]{20}$/.test(name) &&
     (!provider || name.startsWith(portalPrefix(provider)))
   );
 }

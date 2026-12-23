@@ -12,7 +12,12 @@ import { createMetrics } from './metrics.mjs';
 import { createWebSocketTransport } from './websocket.mjs';
 import { validateStorage } from './persistence-policy.mjs';
 import { createRecoveryMailer } from './recovery-mailer.mjs';
-import { createCrazyGamesVerifier, gamePixVerifier, pokiVerifier } from './crazygames-auth.mjs';
+import {
+  createCrazyGamesVerifier,
+  gamePixVerifier,
+  gamePushVerifier,
+  pokiVerifier,
+} from './crazygames-auth.mjs';
 import { validateCrazyGamesConfig, validatePortalOrigin } from './crazygames-config.mjs';
 
 /** @param {string} file @param {ReturnType<typeof readServerConfig>} config */
@@ -39,7 +44,7 @@ function listen(server, options) {
   });
 }
 
-/** @param {{config?: ReturnType<typeof readServerConfig>, open?: typeof openAccounts, report?: typeof console.log, sendRecovery?: ReturnType<typeof createRecoveryMailer>, verifyPartners?: Partial<Record<'gamepix'|'poki',ReturnType<typeof gamePixVerifier>>>, verifyCrazyGames?: ReturnType<typeof createCrazyGamesVerifier>|null}} [options] */
+/** @param {{config?: ReturnType<typeof readServerConfig>, open?: typeof openAccounts, report?: typeof console.log, sendRecovery?: ReturnType<typeof createRecoveryMailer>, verifyPartners?: Partial<Record<'gamepix'|'poki'|'gamepush',ReturnType<typeof gamePixVerifier>>>, verifyCrazyGames?: ReturnType<typeof createCrazyGamesVerifier>|null}} [options] */
 export function createServer({
   config = readServerConfig(),
   open = openAccounts,
@@ -119,14 +124,18 @@ export function createServer({
     validateStorage(config);
     const crazyGamesEnabled = validateCrazyGamesConfig(config.crazyGames, config.production);
     const partners = new Map();
-    for (const provider of /** @type {const} */ (['gamepix', 'poki'])) {
+    for (const provider of /** @type {const} */ (['gamepix', 'poki', 'gamepush'])) {
       const { origin, credential } = config.partners[provider];
       if (!origin && !credential) continue;
       if (!origin || !credential) throw Error('Incomplete portal configuration for ' + provider);
       validatePortalOrigin(origin, config.production, provider.toUpperCase() + '_CLIENT_ORIGIN');
       const verify =
         verifyPartners[provider] ??
-        (provider === 'gamepix' ? gamePixVerifier(credential) : pokiVerifier(credential));
+        (provider === 'gamepix'
+          ? gamePixVerifier(credential)
+          : provider === 'gamepush'
+            ? gamePushVerifier(credential)
+            : pokiVerifier(credential));
       partners.set(provider, { origin, verify });
     }
     const release = await loadReleaseInfo(config.builtWeb);
@@ -185,6 +194,7 @@ export function createServer({
       });
       transport = createWebSocketTransport(game, metrics, {
         publicOrigin: config.publicOrigin,
+        gamepushOrigin: config.partners.gamepush.origin,
         gamepixOrigin: config.partners.gamepix.origin,
         pokiOrigin: config.partners.poki.origin,
         crazyGamesOrigin: crazyGamesEnabled ? config.crazyGames.origin : '',

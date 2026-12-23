@@ -61,7 +61,10 @@ $('clock').replaceChildren(
 const partner = CLIENT_BUILD.target === 'portal-online';
 const provider = partner ? document.documentElement.dataset.provider : 'crazygames';
 if (
-  (provider !== 'gamepix' && provider !== 'poki' && provider !== 'crazygames') ||
+  (provider !== 'gamepush' &&
+    provider !== 'gamepix' &&
+    provider !== 'poki' &&
+    provider !== 'crazygames') ||
   (partner && provider === 'crazygames')
 )
   throw Error('Missing platform.');
@@ -907,7 +910,7 @@ function settingsSaveFailed(error) {
 let pendingBind = null;
 const onlineScreen = createOnlineScreen({
   platform: platformBuild,
-  noInvites: provider === 'poki',
+  noInvites: partner && provider !== 'gamepix',
   preview: previewBuild,
   startFriend,
   inviteFriend: (id) => friends.link(id),
@@ -1689,7 +1692,7 @@ updateDiagnostics();
 if (recoveryToken !== null) accountScreen.openReset(recoveryToken);
 restoreAccount()
   .then(() => {
-    if (platformBuild && provider !== 'poki') void friends.start();
+    if (platformBuild && (!partner || provider === 'gamepix')) void friends.start();
     if (platformUser)
       void platformUser
         .listen(() => {

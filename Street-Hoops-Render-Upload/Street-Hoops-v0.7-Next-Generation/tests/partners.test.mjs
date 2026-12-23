@@ -6,7 +6,7 @@ import { portalAccount, crazyGamesIdentity } from '../server/accounts/crazygames
 import { validatePortalOrigin } from '../server/crazygames-config.mjs';
 
 test('Partner identities remain distinct for a shared external identifier', () => {
-  const providers = ['gamepix', 'poki', 'crazygames'];
+  const providers = ['gamepix', 'poki', 'gamepush', 'crazygames'];
   for (const a of providers)
     for (const b of providers)
       assert.equal(portalAccount(crazyGamesIdentity('player', a).name, b), a === b);

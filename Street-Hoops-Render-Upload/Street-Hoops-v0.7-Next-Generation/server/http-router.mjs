@@ -246,7 +246,7 @@ export function createHttpRouter({
   /** @param {Request} req @param {Response} res @param {URL} url */
   async function api(req, res, url) {
     try {
-      const provider = /^\/api\/(crazygames|gamepix|poki)\//.exec(url.pathname)?.[1];
+      const provider = /^\/api\/(crazygames|gamepix|poki|gamepush)\//.exec(url.pathname)?.[1];
       const platform = !!provider;
       const channel =
         provider === 'crazygames' ? crazyGames : provider ? partners.get(provider) : null;
