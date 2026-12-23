@@ -1329,3 +1329,28 @@ header {
     min-height: 44px;
   }
 }
+
+.home-quick-play {
+  display: block;
+  width: min(100%, 300px);
+  margin: 0 0 12px;
+  min-height: 48px;
+  padding: 12px 16px;
+  border: 1px solid #ffc095;
+  border-radius: 3px;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: .5px;
+  text-align: center;
+  box-shadow: 0 5px 16px #f17e3730;
+}
+.home-quick-play:hover { background: #ffa46e; }
+.home-quick-play:active { transform: translateY(1px); }
+
+/* Only the separate developer preview has no account-backed modes. */
+.preview-entry { display: none; }
+.crazygames-preview .preview-entry { display: grid; gap: 7px; max-width: 300px; }
+.preview-entry p { margin: 0; color: #b6bdba; font-size: 12px; }
+.crazygames-preview #nav button:is([data-nav="player"],[data-nav="store"]),
+.crazygames-preview :is(.home-stat,.court-online) { display: none; }
+.crazygames-preview .mode-strip { grid-template-columns: minmax(0, 1fr); }

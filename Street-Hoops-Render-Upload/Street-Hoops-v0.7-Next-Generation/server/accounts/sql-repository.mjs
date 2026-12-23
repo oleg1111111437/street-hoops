@@ -201,15 +201,15 @@ export class SQLAccountsRepository {
       await this.all(
         `
       WITH current AS (
-        SELECT name, ${ladder}_rp AS rp, ${ladder}_wins AS wins, ${ladder}_losses AS losses
+        SELECT name, json_extract(data,'$.displayName') AS displayName, ${ladder}_rp AS rp, ${ladder}_wins AS wins, ${ladder}_losses AS losses
         FROM players WHERE profile_season=?
         ORDER BY ${ladder}_rp DESC, ${ladder}_wins DESC, name LIMIT 50
       ), undated AS (
-        SELECT name, ${ladder}_rp AS rp, ${ladder}_wins AS wins, ${ladder}_losses AS losses
+        SELECT name, json_extract(data,'$.displayName') AS displayName, ${ladder}_rp AS rp, ${ladder}_wins AS wins, ${ladder}_losses AS losses
         FROM players WHERE profile_season=''
         ORDER BY ${ladder}_rp DESC, ${ladder}_wins DESC, name LIMIT 50
       ), previous AS (
-        SELECT name, CAST(${ladder}_rp * 0.6 AS INTEGER) AS rp, 0 AS wins, 0 AS losses
+        SELECT name, json_extract(data,'$.displayName') AS displayName, CAST(${ladder}_rp * 0.6 AS INTEGER) AS rp, 0 AS wins, 0 AS losses
         FROM players WHERE (profile_season > '' AND profile_season < ?) OR profile_season > ?
         ORDER BY rp DESC, name LIMIT 50
       )
@@ -222,6 +222,7 @@ export class SQLAccountsRepository {
       )
     ).map((row) => ({
       name: String(row.name),
+      ...(typeof row.displayName === 'string' ? { displayName: row.displayName } : {}),
       rp: Number(row.rp),
       wins: Number(row.wins),
       losses: Number(row.losses),

@@ -12,6 +12,8 @@ import { createMetrics } from './metrics.mjs';
 import { createWebSocketTransport } from './websocket.mjs';
 import { validateStorage } from './persistence-policy.mjs';
 import { createRecoveryMailer } from './recovery-mailer.mjs';
+import { createCrazyGamesVerifier } from './crazygames-auth.mjs';
+import { validateCrazyGamesConfig } from './crazygames-config.mjs';
 
 /** @param {string} file @param {ReturnType<typeof readServerConfig>} config */
 function openAccounts(file, config) {
@@ -37,11 +39,15 @@ function listen(server, options) {
   });
 }
 
+/** @param {{config?: ReturnType<typeof readServerConfig>, open?: typeof openAccounts, report?: typeof console.log, sendRecovery?: ReturnType<typeof createRecoveryMailer>, verifyCrazyGames?: ReturnType<typeof createCrazyGamesVerifier>|null}} [options] */
 export function createServer({
   config = readServerConfig(),
   open = openAccounts,
   report = console.log,
   sendRecovery = createRecoveryMailer(config),
+  verifyCrazyGames = config.crazyGames.gameId
+    ? createCrazyGamesVerifier(config.crazyGames.gameId)
+    : null,
 } = {}) {
   /** @type {ReturnType<typeof openResources> | undefined} */
   let starting;
@@ -110,6 +116,7 @@ export function createServer({
 
   async function openResources() {
     validateStorage(config);
+    const crazyGamesEnabled = validateCrazyGamesConfig(config.crazyGames, config.production);
     const release = await loadReleaseInfo(config.builtWeb);
     accounts = open(config.dbFile, config);
     try {
@@ -136,6 +143,10 @@ export function createServer({
         webBase: config.webBase,
         secureCookies: config.secureCookies,
         publicOrigin: config.publicOrigin,
+        crazyGames:
+          crazyGamesEnabled && verifyCrazyGames
+            ? { origin: config.crazyGames.origin, verify: verifyCrazyGames }
+            : null,
         sendRecovery: sendRecovery
           ? async (message) => {
               try {
@@ -159,7 +170,10 @@ export function createServer({
         sockets.add(socket);
         socket.once('close', () => sockets.delete(socket));
       });
-      transport = createWebSocketTransport(game, metrics, { publicOrigin: config.publicOrigin });
+      transport = createWebSocketTransport(game, metrics, {
+        publicOrigin: config.publicOrigin,
+        crazyGamesOrigin: crazyGamesEnabled ? config.crazyGames.origin : '',
+      });
       server.on('upgrade', transport.upgrade);
       server.requestTimeout = 15000;
       server.headersTimeout = 10000;

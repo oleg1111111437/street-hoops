@@ -40,9 +40,16 @@ export function createAccountScreen(ctx) {
   /** @param {string} [message] */
   function profileScreen(message = '') {
     if (!ctx.account) return;
+    if (ctx.identity.platform) {
+      ctx.showModal(
+        'account',
+        `<h2>${esc(ctx.account.displayName || ctx.account.name)}</h2><p>${esc(ctx.account.division)} · ${ctx.account.rp} RP · ${ctx.account.hc} HC</p><p>Connected to your CrazyGames account. Your progress is saved on the Street Hoops server.</p>`,
+      );
+      return;
+    }
     const active = ctx.showModal(
       'account',
-      `<div lang="es"><div class="eyebrow">CUENTA DE JUGADOR</div><h2>${esc(ctx.account.name)}</h2><p>${esc(ctx.account.division)} · ${ctx.account.rp} RP · ${ctx.account.hc} HC</p><p>Tu jugador, historia, entrenamiento, rangos, inventario y ajustes se guardan en este servidor.</p><p>Correo: <strong>${esc(ctx.identity.details?.email || 'Todavía no has añadido un correo')}</strong></p><p class="note">${ctx.identity.details?.email ? 'Este es el correo asociado a tu cuenta.' : 'Las cuentas anteriores conservan su progreso. Añade un correo para poder recuperar el acceso.'}</p><p id="accountStatus" role="status" aria-live="polite">${esc(message)}</p><button id="editEmail" class="mode" type="button">${ctx.identity.details?.email ? 'CAMBIAR CORREO' : 'AÑADIR CORREO'}</button><button id="changePassword" class="mode" type="button">CAMBIAR CONTRASEÑA</button><button id="signOut" class="mode" type="button">CERRAR SESIÓN</button></div>`,
+      `<div lang="es"><div class="eyebrow">CUENTA DE JUGADOR</div><h2>${esc(ctx.account.displayName || ctx.account.name)}</h2><p>${esc(ctx.account.division)} · ${ctx.account.rp} RP · ${ctx.account.hc} HC</p><p>Tu jugador, historia, entrenamiento, rangos, inventario y ajustes se guardan en este servidor.</p><p>Correo: <strong>${esc(ctx.identity.details?.email || 'Todavía no has añadido un correo')}</strong></p><p class="note">${ctx.identity.details?.email ? 'Este es el correo asociado a tu cuenta.' : 'Las cuentas anteriores conservan su progreso. Añade un correo para poder recuperar el acceso.'}</p><p id="accountStatus" role="status" aria-live="polite">${esc(message)}</p><button id="editEmail" class="mode" type="button">${ctx.identity.details?.email ? 'CAMBIAR CORREO' : 'AÑADIR CORREO'}</button><button id="changePassword" class="mode" type="button">CAMBIAR CONTRASEÑA</button><button id="signOut" class="mode" type="button">CERRAR SESIÓN</button></div>`,
     );
     ctx.$('editEmail').onclick = () => credentialScreen('email');
     ctx.$('changePassword').onclick = () => credentialScreen('password');
@@ -62,6 +69,31 @@ export function createAccountScreen(ctx) {
 
   /** @param {'login'|'register'} mode @param {string} [message] */
   function accessScreen(mode, message = '') {
+    if (ctx.identity.platform) {
+      const active = ctx.showModal(
+        'account',
+        '<h2>PLAY WITH YOUR CRAZYGAMES ACCOUNT</h2><p>Sign in to save progress and compete in Ranked. You can play CPU or practice without an account.</p><button class="primary" id="crazyLogin">LOGIN WITH CRAZYGAMES</button><p id="accountStatus" role="status"></p>',
+      );
+      const login = button('crazyLogin');
+      login.onclick = async () => {
+        if (login.disabled) return;
+        login.disabled = true;
+        try {
+          if (!(await ctx.identity.platformLogin()) || !active()) return;
+          if (wantsQueue) await ctx.startQuickplay();
+          else if (continuation) {
+            const next = continuation;
+            continuation = null;
+            next();
+          } else profileScreen();
+        } catch (error) {
+          if (active()) ctx.$('accountStatus').textContent = messageOf(error);
+        } finally {
+          login.disabled = false;
+        }
+      };
+      return;
+    }
     const registering = mode === 'register';
     const active = ctx.showModal(
       'account',
@@ -217,7 +249,7 @@ export function createAccountScreen(ctx) {
     let g = profile.progress;
     const active = ctx.showModal(
       'player',
-      `<div class="career-top"><div><div class="eyebrow">ONE PLAYER / ALL MODES</div><h2>${esc(ctx.account.name)}</h2><p>${g.xp} XP · ${g.points} skill points · ${spent(g)}/${BUILD_BUDGET} build budget</p></div><div class="ovr"><strong>${ctx.account.ovr}</strong><small>OVERALL</small></div></div><label>PLAY STYLE<select id="buildType">${ARCHETYPES.map((k) => `<option value="${k}" ${g.type === k ? 'selected' : ''}>${ctx.TYPES[k].name}</option>`).join('')}</select></label><p class="note">Training and story use your full build. Ranked uses the same build with capped attribute bonuses (up to 9.75% per modifier). Choose your strengths: the build budget prevents maxing every attribute.</p><button class="mode" id="playerLooks">EDIT APPEARANCE</button><button class="mode" id="playerShop">INVENTORY / STORE</button><div class="career-grid two attrs">${Object.entries(
+      `<div class="career-top"><div><div class="eyebrow">ONE PLAYER / ALL MODES</div><h2>${esc(ctx.account.displayName || ctx.account.name)}</h2><p>${g.xp} XP · ${g.points} skill points · ${spent(g)}/${BUILD_BUDGET} build budget</p></div><div class="ovr"><strong>${ctx.account.ovr}</strong><small>OVERALL</small></div></div><label>PLAY STYLE<select id="buildType">${ARCHETYPES.map((k) => `<option value="${k}" ${g.type === k ? 'selected' : ''}>${ctx.TYPES[k].name}</option>`).join('')}</select></label><p class="note">Training and story use your full build. Ranked uses the same build with capped attribute bonuses (up to 9.75% per modifier). Choose your strengths: the build budget prevents maxing every attribute.</p><button class="mode" id="playerLooks">EDIT APPEARANCE</button><button class="mode" id="playerShop">INVENTORY / STORE</button><div class="career-grid two attrs">${Object.entries(
         ATTRS,
       )
         .map(

@@ -27,6 +27,11 @@ import { Renderer, THEMES } from '../render.js';
 import { MOVES, heldBall, localToWorld } from '../motion.js';
 import { appearance } from '../competitive.js';
 import { createInputBuffer } from './input.js';
+import { createTouchInput, isMobileTouchDevice } from './touch-input.js';
+import { createCrazyGamesLifecycle } from './crazygames-lifecycle.js';
+import { createCrazyGamesUser } from './crazygames-user.js';
+import { createCrazyGamesSession } from './crazygames-session.js';
+import { createCrazyGamesFriends } from './crazygames-friends.js';
 import { createLocalRuntime } from './local-runtime.js';
 import { createInstantReplay } from './instant-replay.js';
 import { createSnapshotView } from './snapshot-view.js';
@@ -51,6 +56,13 @@ $('clock').replaceChildren(
     (seconds) => new Option(`${seconds} seconds`, String(seconds)),
   ),
 );
+const previewBuild = CLIENT_BUILD.target === 'crazygames-preview';
+const platformBuild = CLIENT_BUILD.target === 'crazygames-online';
+const platformBackend = platformBuild
+  ? document.querySelector('meta[name=street-hoops-platform-backend]')?.getAttribute('content') ||
+    ''
+  : '';
+document.body.classList.toggle('crazygames-preview', previewBuild);
 const menu = $('menu'),
   hud = $('hud'),
   modal = $('modal'),
@@ -92,7 +104,12 @@ try {
   canvas = replacement;
   renderer = makeRenderer(canvas, true);
 }
-const storage = createStorage();
+const storage =
+  previewBuild || platformBuild
+    ? createStorage(() => {
+        throw Error('Isolated preview storage');
+      })
+    : createStorage();
 const settings = loadSettings(storage);
 const resolutionPolicy = createAdaptiveResolution();
 renderer.quality = settings.quality;
@@ -117,7 +134,46 @@ function claimResult() {
 /** @type {ReturnType<typeof setTimeout>|undefined} */
 let toastTimer;
 const navigation = createNavigation();
-const { enable: enableAudio, play: sound } = createAudioOutput(() => settings.volume);
+const platform = createCrazyGamesLifecycle(
+  previewBuild || platformBuild ? Reflect.get(window, 'CrazyGames')?.SDK : undefined,
+);
+const platformUser = platformBuild
+  ? createCrazyGamesUser({
+      init: platform.init,
+      getUserModule: () => Reflect.get(window, 'CrazyGames')?.SDK?.user,
+    })
+  : null;
+const platformSession =
+  platformUser && platformBackend
+    ? createCrazyGamesSession({ origin: platformBackend, user: platformUser })
+    : null;
+const {
+  enable: enableAudio,
+  play: sound,
+  sync: syncAudio,
+  dispose: disposeAudio,
+} = createAudioOutput(() => (document.hidden || platform.isMuted() ? 0 : settings.volume));
+const touchRoot = $('touchControls');
+const browserMobile = isMobileTouchDevice(navigator);
+const touch = createTouchInput({
+  root: touchRoot,
+  canPlay: () => !touchRoot.hidden && mode !== 'menu' && modal.hidden && !replay.active,
+  focus: () => {
+    canvas.focus({ preventScroll: true });
+    enableAudio();
+  },
+});
+function clearInput() {
+  keys.clear();
+  touch.clear();
+}
+function updateTouch() {
+  const visible =
+    platform.touchControls(browserMobile) && mode !== 'menu' && modal.hidden && !replay.active;
+  touchRoot.hidden = !visible;
+  document.body.classList.toggle('touch-playing', visible);
+  if (!visible) touch.clear();
+}
 /** @type {number|null} */
 let drag = null;
 let frameCount = 0;
@@ -131,24 +187,39 @@ function hideReplay() {
   replayOverlay.hidden = true;
   document.body.classList.remove('replay-active');
   replayShowing = false;
+  updateTouch();
 }
 function skipReplay() {
   hideReplay();
   localRuntime.reset();
-  keys.clear();
+  clearInput();
   canvas.focus({ preventScroll: true });
 }
 $('skipReplay').onclick = skipReplay;
 const audioCues = createAudioCues(sound);
-const offline = !['http:', 'https:'].includes(location.protocol);
-let recoveryToken = offline
-  ? null
-  : takeResetToken(location.href, (url) => history.replaceState(history.state, '', url));
+const offline =
+  previewBuild ||
+  (platformBuild && !platformSession) ||
+  !['http:', 'https:'].includes(location.protocol);
+let recoveryToken =
+  offline || platformBuild
+    ? null
+    : takeResetToken(location.href, (url) => history.replaceState(history.state, '', url));
 const style = [{}, {}];
 const queue = createRankedQueue(() => performance.now());
 const match = createMatchSession();
 let rankedSize = 1;
 let preferredPartner = '';
+/** @type {Record<string, any>|null} */
+let friendPending = null;
+/** @type {Record<string, any>|null} */
+let friendLobby = null;
+const friends = createCrazyGamesFriends({
+  init: platform.init,
+  game: () => Reflect.get(window, 'CrazyGames')?.SDK?.game,
+  join: (lobby) => void startFriend({ type: 'friend-join', lobby }),
+  instant: () => void startFriend({ type: 'friend-create', teamSize: 1 }),
+});
 /** @type {{ kind: string, index: string | number } | null} */
 let soloPending = null;
 /** @type {import('./screens/types.js').SoloRef | null} */
@@ -219,8 +290,9 @@ function showModal(kind, html) {
   document.body.classList.toggle('char-studio', kind === 'appearance' || kind === 'store-preview');
   content.innerHTML = html;
   modal.hidden = false;
+  updateTouch();
   dialogFocus.open();
-  keys.clear();
+  clearInput();
   return active;
 }
 function hideModal() {
@@ -243,8 +315,9 @@ function hideModal() {
     style[3] = {};
   }
   modal.hidden = true;
+  updateTouch();
   dialogFocus.close(mode === 'menu');
-  keys.clear();
+  clearInput();
 }
 /** @param {string} k */
 function setMap(k) {
@@ -301,7 +374,7 @@ function setMode(m, s, id = 0) {
         : m === 'lab'
           ? 'MOVE LAB'
           : `${s.players.length === TEAM_GAME_PLAYERS ? '2V2' : '1V1'} / FIRST TO ${s.target}`;
-  keys.clear();
+  clearInput();
   localRuntime.reset();
 }
 function localOptions() {
@@ -344,7 +417,7 @@ function input() {
     !document.hasFocus() ||
     isInterfaceControl(document.activeElement)
   ) {
-    keys.clear();
+    clearInput();
     return blankInput();
   }
   let pad;
@@ -353,16 +426,24 @@ function input() {
       (candidate) => candidate?.connected && candidate.mapping === 'standard',
     );
   } catch {}
-  return keys.sample(settings.keys, pad, labTicks > 0 ? labPulse : '');
+  return touch.merge(keys.sample(settings.keys, pad, labTicks > 0 ? labPulse : ''));
 }
 const transport = createTransport({
-  url: offline ? null : `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`,
-  cookieAuth: () => identity.profile !== null,
+  url: offline
+    ? null
+    : platformSession
+      ? platformBackend.replace(/^http/, 'ws') + '/ws/crazygames'
+      : `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`,
+  token: () => platformSession?.token() || '',
+  cookieAuth: () => !platformBuild && identity.profile !== null,
   accountName: () => identity.profile?.name || '',
   onReady: () => ($('net').textContent = 'CONNECTED'),
   onDisconnect() {
     $('net').textContent = 'DISCONNECTED';
-    if (queue.current) {
+    if (friendLobby || friendPending) {
+      goMenu();
+      showToast('Friend room disconnected. Open the invite again to rejoin.');
+    } else if (queue.current) {
       failQuickSearch('Connection lost while searching. Please try again.');
     } else if ((soloCurrent || soloPending) && !match.session) {
       goMenu();
@@ -378,6 +459,7 @@ const transport = createTransport({
 const { connect, send } = transport;
 const identity = createAccount({
   offline,
+  platform: platformSession,
   storage,
   onChange: updateHome,
   onSettings(next) {
@@ -437,6 +519,10 @@ async function resetPassword(token, password) {
 }
 
 function leaveRoom() {
+  if (friendLobby || friendPending) send({ type: 'leave' });
+  friendPending = null;
+  friendLobby = null;
+  friends.leave();
   queue.clear();
   soloPending = null;
   $('queueBanner').hidden = true;
@@ -454,9 +540,19 @@ function onMessage(m, protocol) {
     if (command) {
       onlineScreen.updateQuickSearch();
       send(command);
+    } else if (friendPending) {
+      send(friendPending);
     } else if (soloPending) {
       send({ type: 'solo', ...soloPending });
     }
+    return;
+  }
+  if (m.type === 'friend-lobby') {
+    if (!friendPending && !friendLobby) return;
+    friendLobby = m;
+    friendPending = null;
+    friends.update({ lobby: m.lobby, joinable: m.joinable });
+    if (mode === 'menu' && !m.playing) onlineScreen.showFriendLobby(m);
     return;
   }
   if (m.type === 'queue') {
@@ -465,7 +561,8 @@ function onMessage(m, protocol) {
     return;
   }
   if (m.type === 'joined') {
-    if (queue.current || soloPending || match.session) {
+    if (friendLobby?.playing) match.clear();
+    if (queue.current || soloPending || match.session || friendLobby) {
       match.joined({ id: m.id, code: m.code, token: m.token, inputSeq: m.inputSeq });
       reconnecting = false;
     }
@@ -474,6 +571,18 @@ function onMessage(m, protocol) {
   if (m.type === 'room') {
     room = { running: m.running, slots: m.slots };
     if (m.solo || soloCurrent || soloPending) return;
+    if (friendLobby && m.running && mode === 'online') {
+      const team = teamOf(local);
+      const names = (/** @type {number} */ side) =>
+        m.slots
+          .map((/** @type {any} */ player, /** @type {number} */ i) =>
+            player && teamOf(i) === side ? player.name : null,
+          )
+          .filter(Boolean)
+          .join(' / ');
+      $('name0').textContent = names(0) || (team === 0 ? 'YOUR TEAM' : 'OPPONENTS');
+      $('name1').textContent = names(1) || (team === 1 ? 'YOUR TEAM' : 'OPPONENTS');
+    }
     if (queue.current) {
       return;
     }
@@ -517,7 +626,7 @@ function onMessage(m, protocol) {
       ? soloCurrent.kind === 'story'
         ? 'STORY / ' + CHAPTERS[soloCurrent.index].name.toUpperCase()
         : DRILLS[soloCurrent.index].name.toUpperCase()
-      : `RANKED ${rankedSize}V${rankedSize} / FIRST TO ${state.target}`;
+      : `${friendLobby ? 'FRIENDLY' : 'RANKED'} ${rankedSize}V${rankedSize} / FIRST TO ${state.target}`;
     return;
   }
   if (m.type === 'solo-result') {
@@ -580,6 +689,11 @@ function onMessage(m, protocol) {
       accountScreen.openAccount(autoQueue, 'Tu sesión ha caducado. Inicia sesión para continuar.');
       return;
     }
+    if (friendPending) {
+      goMenu();
+      showToast(m.message);
+      return;
+    }
     if (queue.current) {
       failQuickSearch(m.message);
       return;
@@ -618,6 +732,46 @@ function cancelQuickSearch() {
   onlineScreen.openOnline();
 }
 
+/** @param {Record<string, any>} command */
+async function startFriend(command) {
+  if (!platformBuild || offline) {
+    onlineScreen.openOnline();
+    return;
+  }
+  if (mode === 'online' && state.phase !== 'over') {
+    showToast('Finish your current match before joining friends.');
+    return;
+  }
+  if (friendLobby && command.lobby === friendLobby.lobby) return;
+  if (!identity.profile) {
+    afterAuth = () => void startFriend(command);
+    accountScreen.openAccount();
+    return;
+  }
+  goMenu();
+  friendPending = command;
+  const pending = friendPending;
+  showModal(
+    'friend-connecting',
+    '<h2>JOINING FRIEND ROOM</h2><p>Connecting to server…</p><button id="friendCancel" class="mode">CANCEL</button>',
+  );
+  $('friendCancel').onclick = () => goMenu();
+  try {
+    await connect();
+  } catch (e) {
+    if (friendPending === pending) {
+      goMenu();
+      showToast(messageOf(e));
+    }
+  }
+}
+function rematchFriend() {
+  if (!friendLobby) return;
+  setMode('menu', createGame({ practice: true }));
+  match.clear();
+  onlineScreen.showFriendLobby(friendLobby);
+  send({ type: 'friend-ready' });
+}
 async function startQuickplay(size = rankedSize) {
   if (offline) {
     onlineScreen.openOnline();
@@ -675,6 +829,11 @@ function settingsSaveFailed(error) {
 /** @type {string|null} */
 let pendingBind = null;
 const onlineScreen = createOnlineScreen({
+  platform: platformBuild,
+  preview: previewBuild,
+  startFriend,
+  inviteFriend: (id) => friends.link(id),
+  readyFriend: () => send({ type: 'friend-ready' }),
   showModal,
   viewRevision: () => navigation.revision,
   get rankedSize() {
@@ -871,6 +1030,10 @@ const hudScreen = createHudScreen({
   },
   startQuickplay,
   startLocal,
+  rematchFriend,
+  get friendlyMatch() {
+    return !!friendLobby;
+  },
   goMenu,
 });
 homeScreen = createHomeScreen({
@@ -890,6 +1053,8 @@ $('accountBtn').onclick = () => accountScreen.openAccount();
 $('quickBtn').onclick = soloScreen.openTraining;
 $('homeCareer').onclick = soloScreen.showStory;
 $('homeCPU').onclick = () => navigate('play');
+$('homeQuickPlay').onclick = () => startLocal(false);
+$('previewPractice').onclick = () => startLocal(true);
 $('homeOnline').onclick = () => startQuickplay(1);
 $('homeOnlineTeam').onclick = () => startQuickplay(2);
 $('homeCourts').onclick = () => navigate('play');
@@ -909,12 +1074,16 @@ $('exitBtn').onclick = () => goMenu(!!queue.current);
 $('closeModal').onclick = () => {
   pendingBind = null;
   if (queue.current && navigation.kind === 'quick-search') onlineScreen.minimizeSearch();
-  else if (['solo-result', 'connecting'].includes(navigation.kind)) goMenu();
+  else if (
+    ['solo-result', 'connecting', 'friend-connecting', 'friend-lobby'].includes(navigation.kind)
+  )
+    goMenu();
   else hideModal();
 };
 $('introSkip').onclick = () => send({ type: 'skip-intro' });
 $('cancelQueue').onclick = cancelQuickSearch;
 $('queueDetails').onclick = onlineScreen.showSearch;
+void platform.init().then(updateTouch);
 window.addEventListener('keydown', (e) => {
   if (pendingBind) {
     e.preventDefault();
@@ -937,7 +1106,10 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape') {
     if (!modal.hidden) {
       if (queue.current && navigation.kind === 'quick-search') onlineScreen.minimizeSearch();
-      else if (['solo-result', 'connecting'].includes(navigation.kind)) goMenu();
+      else if (
+        ['solo-result', 'connecting', 'friend-connecting', 'friend-lobby'].includes(navigation.kind)
+      )
+        goMenu();
       else hideModal();
     } else if (mode !== 'menu') settingsScreen.openSettings();
     return;
@@ -954,9 +1126,11 @@ window.addEventListener('keydown', (e) => {
   }
 });
 window.addEventListener('keyup', (e) => keys.release(e.code));
-window.addEventListener('blur', () => keys.clear());
+window.addEventListener('blur', clearInput);
+document.addEventListener('pointerdown', enableAudio, { capture: true });
 document.addEventListener('visibilitychange', () => {
-  keys.clear();
+  clearInput();
+  syncAudio();
   if (document.hidden) hideReplay();
 });
 window.addEventListener('resize', () => {
@@ -1005,6 +1179,16 @@ function bindCanvas() {
 
 /** @param {number} now @param {number} raw */
 function advanceFrame(now, raw) {
+  syncAudio();
+  platform.setPlaying(
+    mode !== 'menu' &&
+      !document.hidden &&
+      document.hasFocus() &&
+      modal.hidden &&
+      !replay.active &&
+      state.phase !== 'intro' &&
+      state.phase !== 'over',
+  );
   if (queue.current) onlineScreen.updateQuickSearch();
   if (mode === 'online' && state.phase === 'intro')
     renderer.preview = { angle: Math.PI * 0.2 + state.time * 0.25, zoom: 5.7 };
@@ -1028,7 +1212,7 @@ function advanceFrame(now, raw) {
       lastInputSent = now;
       send(match.inputCommand(replay.active ? blankInput() : input()));
     }
-  } else if (modal.hidden && !replay.active) {
+  } else if (modal.hidden && !replay.active && !document.hidden && document.hasFocus()) {
     diag.dropped += localRuntime.advance(
       state,
       raw,
@@ -1048,6 +1232,12 @@ function advanceFrame(now, raw) {
     (now - lastHud >= 33 || state.players[local]?.charging)
   ) {
     lastHud = now;
+    if (!touchRoot.hidden)
+      touch.updateContext(
+        state.ball.owner === local,
+        state.players.length > 2,
+        state.players[local]?.takeover >= 100,
+      );
     hudScreen.renderHud();
   }
   if (match.session && now - lastPing > 1500) {
@@ -1065,10 +1255,11 @@ function drawFrame() {
         : null;
     if (highlight) {
       if (!replayShowing) {
-        keys.clear();
+        clearInput();
         replayShowing = true;
         replayOverlay.hidden = false;
         document.body.classList.add('replay-active');
+        updateTouch();
       }
       $('replayTitle').textContent = highlight.dunk
         ? 'DUNK!'
@@ -1140,7 +1331,7 @@ function startLab() {
     state = createGame({ ...localOptions(), practice: true });
     hideReplay();
     replay.reset(state);
-    keys.clear();
+    clearInput();
     labPulse = '';
     labTicks = 0;
     localRuntime.reset();
@@ -1158,7 +1349,9 @@ function requireAccount(next) {
   if (offline) {
     showModal(
       'account',
-      '<h2>ONLINE PROFILE REQUIRED</h2><p>Use the hosted website to save story, training and shared player progression. Offline practice is available without signing in.</p><button id="freePractice" class="primary">FREE PRACTICE</button>',
+      previewBuild
+        ? '<h2>ONLINE PROFILE REQUIRED</h2><p>Story and training progression will be restored by your CrazyGames account when the game server is configured. This developer preview has local practice only.</p><button id="freePractice" class="primary">FREE PRACTICE</button>'
+        : '<h2>ONLINE PROFILE REQUIRED</h2><p>Use the hosted website to save story, training and shared player progression. Offline practice is available without signing in.</p><button id="freePractice" class="primary">FREE PRACTICE</button>',
     );
     $('freePractice').onclick = () => startLocal(true);
     return false;
@@ -1258,7 +1451,9 @@ function updateHome() {
   $('homeCoins').textContent = identity.profile
     ? identity.profile.hc.toLocaleString() + ' HC'
     : '0 HC';
-  $('accountBtn').textContent = identity.profile ? identity.profile.name.toUpperCase() : 'SIGN IN';
+  $('accountBtn').textContent = identity.profile
+    ? (identity.profile.displayName || identity.profile.name).toUpperCase()
+    : 'SIGN IN';
   if (mode === 'menu' && !['appearance', 'store-preview'].includes(navigation.kind))
     style[0] = identity.profile?.style || localAppearance;
 }
@@ -1354,6 +1549,9 @@ window.addEventListener('pagehide', (event) => {
   frameLoop.stop();
   clearTimeout(toastTimer);
   transport.close();
+  friends.dispose();
+  platform.dispose();
+  disposeAudio();
   renderer.dispose();
 });
 
@@ -1370,16 +1568,19 @@ Object.assign(window, {
   },
 });
 let invite = new URLSearchParams(location.search).get('team');
-if (invite && /^[a-z0-9_]{3,24}$/.test(invite)) preferredPartner = invite;
-const stopWatchingResetLinks = watchResetLinks({
-  events: window,
-  readUrl: () => location.href,
-  replaceUrl: (url) => history.replaceState(history.state, '', url),
-  onReset(token) {
-    recoveryToken = token;
-    accountScreen.openReset(token);
-  },
-});
+if (!platformBuild && invite && /^(?:[a-z0-9_]{3,24}|cg\.[a-f0-9]{20})$/.test(invite))
+  preferredPartner = invite;
+const stopWatchingResetLinks = platformBuild
+  ? () => {}
+  : watchResetLinks({
+      events: window,
+      readUrl: () => location.href,
+      replaceUrl: (url) => history.replaceState(history.state, '', url),
+      onReset(token) {
+        recoveryToken = token;
+        accountScreen.openReset(token);
+      },
+    });
 frameLoop.start();
 navigate('home');
 updateHome();
@@ -1387,6 +1588,14 @@ updateDiagnostics();
 if (recoveryToken !== null) accountScreen.openReset(recoveryToken);
 restoreAccount()
   .then(() => {
+    if (platformBuild) void friends.start();
+    if (platformUser)
+      void platformUser
+        .listen(() => {
+          if (!identity.platformPrompting)
+            void identity.refreshPlatform().catch((error) => showToast(messageOf(error)));
+        })
+        .catch((error) => showToast(messageOf(error)));
     if (recoveryToken === null && preferredPartner) onlineScreen.openOnline();
   })
   .catch((e) => showToast(messageOf(e)));

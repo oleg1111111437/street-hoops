@@ -8,6 +8,7 @@ export function createAccountServices(accounts) {
       logout: accounts.logout.bind(accounts),
       registerAccount: accounts.registerAccount,
       signIn: accounts.signIn,
+      signInCrazyGames: accounts.signInCrazyGames,
       accountSession: accounts.accountSession,
       migrateSession: accounts.migrateSession,
       changePassword: accounts.changePassword,
