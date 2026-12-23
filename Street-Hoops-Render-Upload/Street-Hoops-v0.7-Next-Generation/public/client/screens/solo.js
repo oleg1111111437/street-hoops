@@ -3,6 +3,9 @@ import { CHAPTERS, STORY_CAMPAIGN } from '../../shared/content/chapters.js';
 import { courtThemeId } from '../../graphics/court-themes.js';
 import { esc } from './ui.js';
 import {
+  filmRoom,
+  filmReply,
+  callbackLine,
   createStorySubmission,
   savedStoryApproach,
   storyAftermath,
@@ -88,7 +91,7 @@ export function createSoloScreen(ctx) {
     if (!line) return showStoryBrief(index);
     storyView(
       `<div class="story-topline"><button id="storyBack" class="ghost">${BACK_ICON} THE ROAD HOME</button><span>CHAPTER ${String(index + 1).padStart(2, '0')} / ${esc(chapter.act)}</span></div>
-      <div class="story-scene-layout"><section class="story-scene-setting">${storyCourtArt(chapter, index)}<div class="story-setting-copy"><span>${esc(chapter.time)}</span><h2>${esc(chapter.name)}</h2><p>${esc(chapter.intro)}</p></div></section><section class="story-conversation" aria-label="Chapter conversation"><div class="story-beat-track" aria-label="Scene ${beat + 1} of ${chapter.dialogue.length}">${chapter.dialogue.map((_, at) => `<i class="${at <= beat ? 'seen' : ''}"></i>`).join('')}</div>${storyDialogue(line)}<div class="story-conversation-actions"><button id="storyNextLine" class="primary">${beat < chapter.dialogue.length - 1 ? 'NEXT' : 'MAKE YOUR APPROACH'} ${FORWARD_ICON}</button>${beat > 0 ? '<button id="storyPreviousLine" class="ghost">PREVIOUS</button>' : ''}<button id="storySkipScene" class="ghost">SKIP TO MATCH BRIEF</button></div></section></div>`,
+      <div class="story-scene-layout"><section class="story-scene-setting">${storyCourtArt(chapter, index)}<div class="story-setting-copy"><span>${esc(chapter.time)}</span><h2>${esc(chapter.name)}</h2><p>${esc(chapter.intro)}</p></div></section><section class="story-conversation" aria-label="Chapter conversation"><div class="story-beat-track" aria-label="Scene ${beat + 1} of ${chapter.dialogue.length}">${chapter.dialogue.map((_, at) => `<i class="${at <= beat ? 'seen' : ''}"></i>`).join('')}</div>${beat === 0 ? callbackLine(index, ctx.account?.progress) : ''}${storyDialogue(line)}<div class="story-conversation-actions"><button id="storyNextLine" class="primary">${beat < chapter.dialogue.length - 1 ? 'NEXT' : 'MAKE YOUR APPROACH'} ${FORWARD_ICON}</button>${beat > 0 ? '<button id="storyPreviousLine" class="ghost">PREVIOUS</button>' : ''}<button id="storySkipScene" class="ghost">SKIP TO MATCH BRIEF</button></div></section></div>`,
       index,
     );
     ctx.$('storyBack').onclick = showStory;
@@ -114,10 +117,23 @@ export function createSoloScreen(ctx) {
         : 'Completed decisions stay with your story. Replay the match with your saved rule.';
     storyView(
       `<div class="story-topline"><button id="storyBack" class="ghost">${BACK_ICON} THE ROAD HOME</button><span>CHAPTER ${String(index + 1).padStart(2, '0')} / MATCH BRIEF</span></div><div class="story-brief-head"><span class="story-kicker">${esc(chapter.place)}</span><h2>${esc(chapter.name)}</h2><p>${esc(chapter.stakes)}</p></div>
-      <div class="story-brief-grid"><aside class="story-scout"><span class="story-kicker">KNOW YOUR RIVAL</span><h3>${esc(chapter.rival)}</h3><span class="story-scout-style">${esc(chapter.scout.style)}</span><p>${esc(chapter.scout.danger)}</p><div class="story-coach-note"><span>${esc(chapter.coach)} / GAME PLAN</span><p>${esc(chapter.scout.plan)}</p></div><div class="story-side-brief"><small>OPTIONAL SIDE CHALLENGE</small><strong>${esc(STORY_CHALLENGES[index].title)}</strong><p>${esc(STORY_CHALLENGES[index].description)}</p></div><div class="story-match-facts"><span><strong>${chapter.teamSize}V${chapter.teamSize}</strong>${chapter.teamSize === 2 ? 'You and Sol' : 'You and your rival'}</span><span><strong>FIRST TO ${DEFAULT_TARGET}</strong>Win by two</span><span><strong>${esc(ctx.THEMES[courtThemeId(chapter.map)].name)}</strong>Home court for this chapter</span></div></aside><section class="story-choices"><span class="story-kicker">${completed ? (replayApproach && !replayApproach.legacy ? 'YOUR SAVED APPROACH' : 'YOUR EARLIER RUN') : 'HOW WILL YOU ANSWER?'}</span><p class="story-choice-explainer">${completed ? 'Completed chapters keep their original result and first-clear rewards.' : 'Your approach changes who gets the ball after a basket. Both paths lead to the next chapter when you win.'}</p>${completed ? `<article class="story-saved-choice"><h3>${esc(replayApproach?.title || 'COMPLETED CHAPTER')}</h3><p>${esc(replayMessage)}</p><button id="replayStory" class="primary" ${replayApproach ? '' : 'disabled'}>${replayApproach ? 'REPLAY THIS MATCH' : 'REPLAY UNAVAILABLE'} ${FORWARD_ICON}</button></article>` : chapter.choices.map(([id, label, rule], choiceIndex) => `<button class="story-choice" data-choice="${esc(id)}"><span class="story-choice-index">0${choiceIndex + 1}</span><span><strong>${esc(chapter.approaches[id].title)}</strong><em>“${esc(label)}”</em><small>${esc(storyRule(rule).title)}</small><span class="story-choice-rule">${esc(storyRule(rule).detail)}</span></span><b aria-hidden="true">${FORWARD_ICON}</b></button>`).join('')}<button id="storyRewatch" class="ghost">REWATCH THE SCENE</button></section></div>`,
+      <div class="story-brief-grid"><aside class="story-scout"><span class="story-kicker">KNOW YOUR RIVAL</span><h3>${esc(chapter.rival)}</h3><span class="story-scout-style">${esc(chapter.scout.style)}</span><p>${esc(chapter.scout.danger)}</p><div class="story-coach-note"><span>${esc(chapter.coach)} / GAME PLAN</span><p>${esc(chapter.scout.plan)}</p></div>${filmRoom(index)}<div class="story-side-brief"><small>OPTIONAL SIDE CHALLENGE</small><strong>${esc(STORY_CHALLENGES[index].title)}</strong><p>${esc(STORY_CHALLENGES[index].description)}</p></div><div class="story-match-facts"><span><strong>${chapter.teamSize}V${chapter.teamSize}</strong>${chapter.teamSize === 2 ? 'You and Sol' : 'You and your rival'}</span><span><strong>FIRST TO ${DEFAULT_TARGET}</strong>Win by two</span><span><strong>${esc(ctx.THEMES[courtThemeId(chapter.map)].name)}</strong>Home court for this chapter</span></div></aside><section class="story-choices"><span class="story-kicker">${completed ? (replayApproach && !replayApproach.legacy ? 'YOUR SAVED APPROACH' : 'YOUR EARLIER RUN') : 'HOW WILL YOU ANSWER?'}</span><p class="story-choice-explainer">${completed ? 'Completed chapters keep their original result and first-clear rewards.' : 'Your approach changes who gets the ball after a basket. Both paths lead to the next chapter when you win.'}</p>${completed ? `<article class="story-saved-choice"><h3>${esc(replayApproach?.title || 'COMPLETED CHAPTER')}</h3><p>${esc(replayMessage)}</p><button id="replayStory" class="primary" ${replayApproach ? '' : 'disabled'}>${replayApproach ? 'REPLAY THIS MATCH' : 'REPLAY UNAVAILABLE'} ${FORWARD_ICON}</button></article>` : chapter.choices.map(([id, label, rule], choiceIndex) => `<button class="story-choice" data-choice="${esc(id)}"><span class="story-choice-index">0${choiceIndex + 1}</span><span><strong>${esc(chapter.approaches[id].title)}</strong><em>“${esc(label)}”</em><small>${esc(storyRule(rule).title)}</small><span class="story-choice-rule">${esc(storyRule(rule).detail)}</span></span><b aria-hidden="true">${FORWARD_ICON}</b></button>`).join('')}<button id="storyRewatch" class="ghost">REWATCH THE SCENE</button></section></div>`,
       index,
     );
     ctx.$('storyBack').onclick = showStory;
+    const board = ctx.content.querySelector('.film-room');
+    if (board instanceof HTMLElement) {
+      const picks = board.querySelectorAll('button');
+      const answer = board.querySelector('.film-answer');
+      picks.forEach((button) => {
+        button.onclick = () => {
+          const result = filmReply(index, Number(button.dataset.read));
+          picks.forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+          board.classList.toggle('solved', result.good);
+          if (answer) answer.textContent = chapter.coach + ' · ' + result.line;
+        };
+      });
+    }
     ctx.$('storyRewatch').onclick = () => storyChapter(index);
     const replay = ctx.content.querySelector('#replayStory');
     if (replay instanceof HTMLButtonElement && replayApproach)
@@ -213,7 +229,17 @@ export function createSoloScreen(ctx) {
     if (ctx.soloCurrent.kind === 'story') {
       const chapter = CHAPTERS[ctx.soloCurrent.index];
       const heading = `CHAPTER ${String(ctx.soloCurrent.index + 1).padStart(2, '0')} · ${chapter.name}`;
-      const message = `WIN · FIRST TO ${ctx.state.target} / ${chapter.coach}: ${storyCourtside(chapter, ctx.state)}`;
+      const [ours, theirs] = ctx.state.score;
+      const margin = ours - theirs;
+      const label =
+        Math.max(ours, theirs) < ctx.state.target - 1
+          ? 'FIRST TO ' + ctx.state.target
+          : margin === 0
+            ? 'TIED · WIN BY TWO'
+            : margin > 0
+              ? 'GAME POINT · CLOSE IT OUT'
+              : 'GAME POINT · GET A STOP';
+      const message = `${label} / ${chapter.coach}: ${storyCourtside(chapter, ctx.state)}`;
       if (title.textContent !== heading) title.textContent = heading;
       if (detail.textContent !== message) detail.textContent = message;
       const challenge = storyChallenge(ctx.soloCurrent.index, ctx.state.players[0].stats);

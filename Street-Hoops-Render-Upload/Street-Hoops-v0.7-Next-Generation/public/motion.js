@@ -343,7 +343,9 @@ function locomotionPose(p) {
     (finishing && p.charging
       ? 0.13 * Math.sin(Math.PI * clamp(p.charge / 0.48, 0, 1)) * (1 - rise)
       : 0) -
-    0.12 * landing -
+    0.155 *
+      landing *
+      (1 - smooth(clamp((1 - p.actionT / (p.actionDur || 0.78) - 0.66) / 0.34, 0, 1))) -
     (p.slide || 0) * 0.115 -
     (p.brake || 0) * 0.2 +
     Math.min(0.025, speed * 0.006) * Math.sin(p.gait * PI * 4);
@@ -361,7 +363,21 @@ function locomotionPose(p) {
   hip = Math.max(0.56, hip);
   let leanX = (p.leanX || 0) * 0.75 + sideLean + clamp(vx * 0.021, -0.11, 0.11),
     leanZ = (p.leanZ || 0) * 0.8 + clamp(vz * 0.028, -0.12, 0.15) - (p.brake || 0) * 0.18;
-  if (finishing) leanZ += 0.14 * rise - 0.08 * landing;
+  const stride = Math.sin(p.gait * PI * 2) * clamp(speed / 4.5, 0, 1) * (1 - rise);
+  if (!p.charging && !finishing && !p.actionT) {
+    leanX += 0.043 * stride;
+    yaw += 0.095 * stride;
+  }
+  if (finishing) {
+    const recovery = 1 - smooth(clamp((1 - p.actionT / (p.actionDur || 0.78) - 0.64) / 0.36, 0, 1));
+    leanZ += 0.14 * rise + 0.22 * landing * recovery;
+    const turn = p.charging ? 0 : Math.sin(PI * clamp(1 - p.actionT / (p.actionDur || 0.78), 0, 1));
+    yaw +=
+      p.hand *
+      turn *
+      rise *
+      (p.action === 'reverseDunk' ? -0.52 : p.action === 'twoDunk' ? 0 : 0.22);
+  }
   let cy = Math.cos(yaw),
     sy = Math.sin(yaw),
     rotate = (/** @type {number[]} */ v) => [v[0] * cy + v[2] * sy, v[1], -v[0] * sy + v[2] * cy];
@@ -405,8 +421,14 @@ function legPose(p, locomotion, action, progress, shoot, i) {
       // Raise the lead knee, trail the other foot, and undo the tuck before contact.
       const lift = smooth(clamp(jump / 0.48, 0, 1));
       const lead = side !== p.hand;
-      foot[2] = (lead ? 0.36 : -0.34) * lift;
-      foot[1] = 0.1 + (lead ? 0.39 : 0.16) * lift;
+      const swing = p.charging ? 0 : smooth(clamp(progress / 0.5, 0, 1));
+      const tuck = action === 'twoDunk' ? 0.55 : 1;
+      foot[2] = mix(local[1], lead ? 0.36 * tuck - 0.48 * swing : -0.34 + 0.42 * swing, lift);
+      foot[0] = mix(local[0], side * (0.18 + 0.055 * swing), lift);
+      foot[1] =
+        0.1 +
+        (f?.y || 0) * (1 - lift) +
+        (lead ? 0.39 * tuck - 0.14 * swing : 0.16 + 0.12 * swing) * lift;
     } else {
       foot[1] = 0.1 + Math.sin(PI * progress) * 0.13;
     }
@@ -523,7 +545,19 @@ function upperBodyPose(p, locomotion, action, progress, shoot, attachment, i, ba
           (push ? ball.y : COURT.rimY) - jump + 0.045,
           z - 0.045,
         ];
-        const finishWeight = 1 - smooth(clamp((progress - 0.25) / 0.45, 0, 1));
+        // Slide onto the near arc, then release the fingers before the descent.
+        const hook = smooth(clamp((progress - 0.115) / 0.13, 0, 1));
+        const spread = side * (both ? 0.135 : 0.065);
+        reach[0] = mix(reach[0], rimX + spread, hook);
+        reach[1] = mix(reach[1], COURT.rimY - jump + 0.018, hook);
+        reach[2] = mix(
+          reach[2],
+          rimZ - Math.sqrt(Math.max(0, COURT.rimR ** 2 - spread ** 2)),
+          hook,
+        );
+        const finishWeight = 1 - smooth(clamp((progress - 0.26) / 0.32, 0, 1));
+        const settle = smooth(clamp((progress - 0.4) / 0.6, 0, 1));
+        hand = hand.map((v, j) => mix(v, [side * 0.32, hip + 0.05, 0.14][j], settle));
         hand = hand.map((v, j) => mix(v, reach[j], finishWeight));
       }
     }
@@ -531,8 +565,10 @@ function upperBodyPose(p, locomotion, action, progress, shoot, attachment, i, ba
       ((dunk && action !== 'twoDunk') ||
         ['reverse', 'finger', 'floater', 'contactLayup'].includes(action)) &&
       side !== p.hand
-    )
-      hand = [side * 0.42, hip + 0.15, 0.05];
+    ) {
+      const sweep = dunk ? Math.sin(PI * progress) : 0;
+      hand = [side * (0.42 + 0.2 * sweep), hip + 0.15 + 0.22 * sweep, 0.05 - 0.34 * sweep];
+    }
   } else if (['pass', 'bouncePass', 'lobPass'].includes(action)) {
     let phase = clamp(1 - p.actionT / (p.actionDur || 0.38), 0, 1),
       reach = Math.sin(PI * phase);

@@ -220,3 +220,77 @@ export function storyChallenge(index, stats) {
   });
   return { ...challenge, progress, complete: progress.every((item) => item.value >= item.target) };
 }
+
+// Scouting is optional, local to the current scene and never writes a story choice.
+const film = [
+  [
+    'Jay reaches across your dribble. His front foot is planted.',
+    'Drive past that foot',
+    'Step back for three',
+    'He has to turn his hips first. Beat him to the glass.',
+    'You bought space, but Jay can recover. Try attacking his planted foot.',
+    0,
+    'M54 78 Q23 58 67 33 T96 19',
+  ],
+  [
+    'Rui closes hard with both hands high.',
+    'Shoot through the contest',
+    'Fake and step inside',
+    'Let him fly past. The elbow is open for a short jumper.',
+    'His reach takes away your release. Make him leave the floor first.',
+    1,
+    'M145 73 Q164 46 117 44',
+  ],
+  [
+    'Two defenders trap you on the wing. Sol cuts behind them.',
+    'Bounce it to Sol',
+    'Split the trap',
+    'Hit the space ahead of Sol. The pass beats both defenders.',
+    'The gap closes before your second dribble. Look behind the trap.',
+    0,
+    'M46 63 L125 32 L99 18',
+  ],
+  [
+    'Dante drops his shoulder on the wet court.',
+    'Reach for a steal',
+    'Slide across his lane',
+    'Stay square until he gathers. Now contest at the rim.',
+    'A missed swipe leaves the lane wide open. Cut off the drive.',
+    1,
+    'M127 53 Q109 33 97 30',
+  ],
+  [
+    'The score is tied. Victor leaves Sol to help at the rim.',
+    'Force the finish',
+    'Kick out to Sol',
+    'You drew the help. Sol gets a clean look from the corner.',
+    'Victor wants that block. Trust the teammate who got you here.',
+    1,
+    'M93 35 L162 23',
+  ],
+];
+/** @param {number} index */
+export function filmRoom(index) {
+  const [question, a, b, , , , path] = film[index];
+  return `<details class="film-room"><summary>READ THE PLAY <span>Coach’s film room</span></summary>
+ <div class="film-board"><svg aria-hidden="true" viewBox="0 0 192 92" fill="none" stroke="currentColor">
+ <path d="M5 88V5H187V88M70 5V48H122V5M18 5V25C30 105 162 105 174 25V5"/><circle cx="96" cy="48" r="13"/><path d="M86 13H106"/><circle cx="96" cy="18" r="4"/>
+ <path class="film-route" d="${path}" stroke="#ffa161" stroke-width="3" stroke-linecap="round" stroke-dasharray="5 5"/></svg>
+ <p>${esc(String(question))}</p></div>
+ <div class="film-actions">${[a, b].map((label, i) => `<button type="button" class="ghost" aria-pressed="false" data-read="${i}">${esc(String(label))}</button>`).join('')}</div>
+ <p class="film-answer" aria-live="polite"></p></details>`;
+}
+/** @param {number} index @param {number} pick */
+export function filmReply(index, pick) {
+  const row = film[index];
+  const good = pick === row[5];
+  return { good, line: String(row[good ? 3 : 4]) };
+}
+/** @param {number} index @param {Record<string,any>|undefined} progress */
+export function callbackLine(index, progress) {
+  if (!index || !progress?.cleared?.includes(index - 1)) return '';
+  const last = CHAPTERS[index - 1],
+    approach = savedStoryApproach(last, progress.choices?.[index - 1]);
+  if (!approach) return '';
+  return `<aside class="story-memory"><small>LAST TIME · ${esc(last.place)}</small><p>${esc(approach.epilogue)}</p></aside>`;
+}

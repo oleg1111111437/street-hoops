@@ -184,7 +184,16 @@ function handGesture(player, side) {
       Math.min(1, 1 - (motion.actionT || 0) / (motion.actionDur || 0.65)),
     );
     const weight = Math.sin(Math.min(1, progress / 0.3) * Math.PI * 0.5) ** 2;
-    const shooting = side === motion.hand;
+    const shooting = side === motion.hand || motion.action === 'twoDunk';
+    if (shooting && isDunkAction(motion.action)) {
+      const hook = ease((progress - 0.05) / 0.17) * (1 - ease((progress - 0.28) / 0.2));
+      return {
+        fingers: normalize([side * 0.06, -0.32 - 0.55 * hook, 1 - 0.6 * hook]),
+        normal: normalize([0, -1, 0.32 + hook]),
+        curl: 0.24 + 0.63 * hook,
+        weight: 1 - ease((progress - 0.52) / 0.36),
+      };
+    }
     const start = gatherGesture(
       player.releaseCharge === undefined ? 1 : ease(player.releaseCharge / 0.16),
     );

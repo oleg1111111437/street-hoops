@@ -1,4 +1,4 @@
-import { COURT } from '../shared/game/config.js';
+import { COURT, isDunkAction } from '../shared/game/config.js';
 import { TAU } from './geometry.js';
 
 /** @param {import('./scene.js').SceneGeometry} geometry @param {import('./scene.js').RenderState} state @param {import('./quality.js').SceneDetail} detail @param {number} impulseTime */
@@ -14,6 +14,9 @@ export function addNet(geometry, state, detail, impulseTime) {
     b.y < 3.12
       ? 0.08
       : 0;
+  const slam = state.feedback && isDunkAction(state.feedback.shot);
+  const wave = impulse * (slam ? 1.8 : 1);
+  const drift = wave * 0.07;
   let n = detail.netSegments;
   for (let j = 0; j < n; j++) {
     let a = (j / n) * TAU,
@@ -24,8 +27,23 @@ export function addNet(geometry, state, detail, impulseTime) {
       y,
       COURT.hoopZ + Math.sin(angle) * r,
     ];
-    let low = 0.155 + contact + 0.035 * impulse,
-      drop = 2.7 - 0.035 * Math.abs(impulse);
+    let low = 0.155 + contact + 0.035 * wave,
+      drop = 2.7 - 0.092 * wave;
+    if (detail.extraEffects) {
+      const offset = drift * Math.cos(a);
+      const mid = pt(
+        (a + q) * 0.5,
+        0.178 + contact * 0.58 + wave * 0.018,
+        (drop + COURT.rimY) * 0.5,
+      );
+      const end = pt(a, low + offset, drop);
+      const other = pt(q, low + drift * Math.cos(q), drop);
+      segment(pt(a, COURT.rimR, COURT.rimY - 0.015), mid, 0.007, '#fff6df');
+      segment(pt(q, COURT.rimR, COURT.rimY - 0.015), mid, 0.007, '#d7e5df');
+      segment(mid, end, 0.006, '#e6f0fa');
+      segment(mid, other, 0.006, '#bccfde');
+      continue;
+    }
     segment(pt(a, COURT.rimR, COURT.rimY - 0.015), pt(q, low, drop), 0.008, '#d7e5df');
     segment(pt(q, COURT.rimR, COURT.rimY - 0.015), pt(a, low, drop), 0.008, '#d7e5df');
   }
